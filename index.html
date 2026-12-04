@@ -417,10 +417,20 @@
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
                 <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
                     <div>
+                        <label for="sourceFormat" style="margin-right: 8px; font-weight: 600;">Input Format:</label>
+                        <select id="sourceFormat" style="padding: 8px 12px; font-size: 14px; border: 1px solid #dee2e6; border-radius: 4px; cursor: pointer;">
+                            <option value="auto">Auto-detect</option>
+                            <option value="case">CASE 1.1</option>
+                            <option value="ieee_scd">IEEE SCD</option>
+                            <option value="asn_ctdl">ASN-CTDL</option>
+                        </select>
+                    </div>
+                    <div>
                         <label for="targetFormat" style="margin-right: 8px; font-weight: 600;">Target Format:</label>
                         <select id="targetFormat" style="padding: 8px 12px; font-size: 14px; border: 1px solid #dee2e6; border-radius: 4px; cursor: pointer;">
                             <option value="ieee_scd">IEEE SCD</option>
                             <option value="asn_ctdl">ASN-CTDL</option>
+                            <option value="case">CASE 1.1</option>
                         </select>
                     </div>
                     <div>
@@ -438,7 +448,7 @@
         </div>
 
         <div class="progress-indicator" id="progressIndicator">
-            <div class="progress-step" id="step1">Parsing CASE</div>
+            <div class="progress-step" id="step1">Parsing input</div>
             <div class="progress-step" id="step2">Building graph</div>
             <div class="progress-step" id="step3">Emitting JSON-LD</div>
         </div>
@@ -446,10 +456,11 @@
         <div class="panels">
             <div class="panel">
                 <div class="panel-header">
-                    <span>CASE Input (Editable)</span>
+                    <span id="inputTitle">Input (Editable)</span>
+                    <button onclick="useOutputAsInput()" title="Move the output into the input box" style="padding: 4px 10px; font-size: 12px; border: 1px solid #dee2e6; background: white; border-radius: 4px; cursor: pointer;">&larr; Use output as input</button>
                 </div>
                 <div class="panel-content">
-                    <textarea id="caseInput" placeholder="Paste your CASE JSON here..."></textarea>
+                    <textarea id="caseInput" placeholder="Paste CASE, IEEE SCD or ASN-CTDL JSON here..."></textarea>
                 </div>
             </div>
 
@@ -502,17 +513,43 @@
 
     <script>
         let currentTargetFormat = 'ieee_scd';
-        
+        let currentSourceFormat = 'auto';
+        const FORMAT_LABELS = { case: 'CASE 1.1', ieee_scd: 'IEEE SCD', asn_ctdl: 'ASN-CTDL' };
+
         function getApiUrl() {
-            // Use relative URLs for production deployment
-            return currentTargetFormat === 'asn_ctdl' 
-                ? '/translate/case-to-asn'
-                : '/translate/case-to-ieee';
+            const params = new URLSearchParams({ source_format: currentSourceFormat, target_format: currentTargetFormat });
+            return '/translate/convert?' + params.toString();
         }
-        
+
         function updateOutputTitle() {
-            const format = currentTargetFormat === 'asn_ctdl' ? 'ASN-CTDL' : 'IEEE SCD';
-            document.getElementById('outputTitle').textContent = format + ' Output';
+            document.getElementById('outputTitle').textContent = FORMAT_LABELS[currentTargetFormat] + ' Output';
+        }
+
+        function updateInputTitle(detected) {
+            let label = 'Input (Editable)';
+            if (currentSourceFormat !== 'auto') {
+                label = FORMAT_LABELS[currentSourceFormat] + ' Input (Editable)';
+            } else if (detected && FORMAT_LABELS[detected]) {
+                label = FORMAT_LABELS[detected] + ' Input (Editable) — auto-detected';
+            }
+            document.getElementById('inputTitle').textContent = label;
+        }
+
+        document.getElementById('sourceFormat').addEventListener('change', (e) => {
+            currentSourceFormat = e.target.value;
+            updateInputTitle();
+        });
+
+        let lastOutput = null;
+        function useOutputAsInput() {
+            if (!lastOutput) {
+                alert('Translate something first');
+                return;
+            }
+            document.getElementById('caseInput').value = JSON.stringify(lastOutput, null, 2);
+            document.getElementById('sourceFormat').value = 'auto';
+            currentSourceFormat = 'auto';
+            updateInputTitle();
         }
         
         // Handle format selection change
@@ -813,6 +850,8 @@
                 document.getElementById('responsePayload').innerHTML = syntaxHighlight(responseData);
 
                 if (response.ok) {
+                    lastOutput = responseData;
+                    updateInputTitle(response.headers.get('X-Source-Format'));
                     updateOutput(formatJSON(responseData));
                     updateStatus(response.status, `Success (${response.status})`);
                     updateProgressStep(3, 'completed');
@@ -890,6 +929,7 @@
                 const formData = new FormData();
                 formData.append('file', file);
                 formData.append('target_format', currentTargetFormat);
+                formData.append('source_format', currentSourceFormat);
 
                 // Step 2: Processing
                 updateProgressStep(1, 'completed');
@@ -918,7 +958,13 @@
                     // Load file content into input textarea
                     const fileContent = await file.text();
                     document.getElementById('caseInput').value = fileContent;
-                    document.getElementById('requestPayload').innerHTML = syntaxHighlight(JSON.parse(fileContent));
+                    try {
+                        document.getElementById('requestPayload').innerHTML = syntaxHighlight(JSON.parse(fileContent));
+                    } catch (_) {
+                        document.getElementById('requestPayload').textContent = fileContent.substring(0, 2000);
+                    }
+                    lastOutput = responseData;
+                    updateInputTitle(response.headers.get('X-Source-Format'));
 
                     // Display output
                     updateOutput(formatJSON(responseData));

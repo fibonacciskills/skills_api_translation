@@ -15,6 +15,9 @@ import os
 import json
 from pathlib import Path
 import io
+import sys
+sys.path.insert(0, str(Path(__file__).parent))
+from source_formats import SOURCE_FORMATS, detect_source_format, to_case
 try:
     import pandas as pd
     PANDAS_AVAILABLE = True
@@ -360,12 +363,12 @@ def translate_cf_association_asn(cf_assoc: CFAssociation, base_iri: Optional[str
         }
         results.append(origin_competency)
     elif cf_assoc.associationType == "precedes":
-        # Use prerequisiteAlignment
-        origin_competency = {
-            "@id": origin_id,
-            "ceasn:prerequisiteAlignment": {"@id": dest_id}
+        # origin precedes destination, so the origin is a prerequisite of the destination
+        dest_competency = {
+            "@id": dest_id,
+            "ceasn:prerequisiteAlignment": {"@id": origin_id}
         }
-        results.append(origin_competency)
+        results.append(dest_competency)
     else:
         # For other types, add as comment/note
         origin_competency = {
@@ -1129,40 +1132,73 @@ async def translate_case(
         raise HTTPException(status_code=400, detail=f"Translation error: {str(e)}")
 
 
-@app.post("/translate")
-async def translate_case(
-    case_input: CASEInput,
-    request: Request,
-    accept: Optional[str] = Header(None, alias="Accept")
+TARGET_FORMATS = ("case", "ieee_scd", "asn_ctdl")
+
+
+def case_to_dict(case_input: CASEInput) -> Dict[str, Any]:
+    return case_input.model_dump(exclude_none=True)
+
+
+def convert_document(document: Dict[str, Any], source_format: str = "auto", target_format: str = "ieee_scd"):
+    """Translate any supported format to any other, using CASE as the pivot.
+
+    Returns (result, detected_source_format).
+    """
+    if target_format not in TARGET_FORMATS:
+        raise HTTPException(status_code=400, detail=f"target_format must be one of {', '.join(TARGET_FORMATS)}")
+    try:
+        if not source_format or source_format == "auto":
+            source_format = detect_source_format(document)
+        elif source_format not in SOURCE_FORMATS:
+            raise HTTPException(status_code=400, detail=f"source_format must be 'auto' or one of {', '.join(SOURCE_FORMATS)}")
+        case_data = to_case(document, source_format)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    try:
+        case_input = CASEInput(**case_data)
+    except Exception as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Input read as {source_format} but is not a valid document: {str(e)}"
+        )
+
+    if target_format == "case":
+        return case_to_dict(case_input), source_format
+    return translate_case_document(case_input, target_format), source_format
+
+
+def _converted_response(result: Dict[str, Any], source_format: str, target_format: str) -> JSONResponse:
+    content_type = "application/json" if target_format == "case" else get_content_type_header(target_format)
+    return JSONResponse(
+        content=result,
+        headers={"Content-Type": content_type, "X-Source-Format": source_format, "X-Target-Format": target_format},
+    )
+
+
+@app.post("/translate/convert")
+async def translate_convert(
+    document: Dict[str, Any],
+    source_format: str = "auto",
+    target_format: str = "ieee_scd",
 ):
     """
-    Translate a CASE JSON document to IEEE SCD or ASN-CTDL JSON-LD format.
-    
-    Uses HTTP Accept header to determine output format:
-    - Accept: application/ld+json; profile="https://opensource.ieee.org/scd/scd/-/blob/main/resources/context.jsonld" for IEEE SCD
-    - Accept: application/ld+json; profile="https://purl.org/ctdlasn/terms/" for ASN-CTDL
-    
-    If no Accept header is provided, defaults to IEEE SCD.
-    
-    Accepts a full CASE document with CFDocument, CFItems, and CFAssociations.
-    Returns a JSON-LD document with @context and @graph containing the translated data.
-    Content-Type header includes the profile URI of the returned format.
+    Translate between any of CASE, IEEE SCD and ASN-CTDL.
+
+    The body is the input document as-is. Query parameters:
+    - source_format: auto (default), case, ieee_scd or asn_ctdl
+    - target_format: case, ieee_scd (default) or asn_ctdl
+
+    Non-CASE input is first read into CASE, then translated to the target.
+    The detected source format is returned in the X-Source-Format header.
     """
     try:
-        # Parse Accept header to determine target format
-        target_format, profile_uri = parse_accept_header(accept)
-        
-        # Translate the document
-        result = translate_case_document(case_input, target_format)
-        
-        # Create response with appropriate Content-Type header
-        content_type = get_content_type_header(target_format)
-        return JSONResponse(
-            content=result,
-            headers={"Content-Type": content_type}
-        )
+        result, detected = convert_document(document, source_format, target_format)
+        return _converted_response(result, detected, target_format)
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Translation failed: {str(e)}", exc_info=True)
+        logger.error(f"Conversion failed: {str(e)}", exc_info=True)
         raise HTTPException(status_code=400, detail=f"Translation error: {str(e)}")
 
 
@@ -1217,6 +1253,7 @@ async def translate_uploaded_file(
     file: UploadFile = File(..., description="Input file to translate (JSON, CSV, or Excel)"),
     target_format: Optional[str] = Form(None, description="Target format: 'ieee_scd' or 'asn_ctdl' (deprecated: use Accept header)"),
     input_format: Optional[str] = Form(None, description="Input format override: 'json', 'csv', or 'excel' (auto-detected if not specified)"),
+    source_format: Optional[str] = Form(None, description="Source standard for JSON files: 'auto' (default), 'case', 'ieee_scd' or 'asn_ctdl'"),
     request: Request = None,
     accept: Optional[str] = Header(None, alias="Accept")
 ):
@@ -1252,34 +1289,18 @@ async def translate_uploaded_file(
                 detail=f"Error parsing {detected_format.upper()} file: {str(e)}"
             )
         
-        # Determine target format from Accept header or form parameter
+        # Determine target format from form parameter or Accept header
         if target_format:
-            # Use form parameter if provided (backward compatibility)
-            if target_format not in ["ieee_scd", "asn_ctdl"]:
-                raise HTTPException(status_code=400, detail="target_format must be 'ieee_scd' or 'asn_ctdl'")
+            if target_format not in TARGET_FORMATS:
+                raise HTTPException(status_code=400, detail=f"target_format must be one of {', '.join(TARGET_FORMATS)}")
         else:
-            # Parse Accept header to determine target format
             target_format, profile_uri = parse_accept_header(accept)
-        
-        # Parse as CASEInput
-        try:
-            case_input = CASEInput(**case_data)
-        except Exception as e:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid CASE document structure after conversion: {str(e)}. Please check your input file format."
-            )
-        
-        # Translate
-        result = translate_case_document(case_input, target_format)
-        
-        # Create response with appropriate Content-Type header
-        content_type = get_content_type_header(target_format)
-        return JSONResponse(
-            content=result,
-            headers={"Content-Type": content_type}
-        )
-    
+
+        # CSV/Excel are always converted to CASE; JSON may be any supported standard
+        src = (source_format or "auto") if detected_format == "json" else "case"
+        result, detected_source = convert_document(case_data, src, target_format)
+        return _converted_response(result, detected_source, target_format)
+
     except HTTPException:
         raise
     except Exception as e:
