@@ -434,6 +434,14 @@
                         </select>
                     </div>
                     <div>
+                        <label for="mappingSource" style="margin-right: 8px; font-weight: 600;" title="Where ASN-CTDL field mappings come from">Mapping:</label>
+                        <select id="mappingSource" style="padding: 8px 12px; font-size: 14px; border: 1px solid #dee2e6; border-radius: 4px; cursor: pointer;">
+                            <option value="educore">EDUcore (CASE → CEDS → CTDL-ASN)</option>
+                            <option value="static">Static mapping</option>
+                        </select>
+                        <span id="mappingBadge" style="margin-left: 8px; font-size: 12px; padding: 3px 8px; border-radius: 10px; background: #e9ecef; color: #495057;"></span>
+                    </div>
+                    <div>
                         <label for="fileInput" style="margin-right: 8px; font-weight: 600;">Upload File:</label>
                         <input type="file" id="fileInput" accept=".json,.csv,.xlsx,.xls,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" style="font-size: 14px; padding: 4px;">
                         <button onclick="uploadFile()" style="margin-left: 8px; padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 14px;">Upload & Translate</button>
@@ -514,12 +522,66 @@
     <script>
         let currentTargetFormat = 'ieee_scd';
         let currentSourceFormat = 'auto';
+        let currentMapping = 'static';
         const FORMAT_LABELS = { case: 'CASE 1.1', ieee_scd: 'IEEE SCD', asn_ctdl: 'ASN-CTDL' };
+        const MAPPING_LABELS = { educore: 'EDUcore', static: 'Static' };
 
         function getApiUrl() {
-            const params = new URLSearchParams({ source_format: currentSourceFormat, target_format: currentTargetFormat });
+            const params = new URLSearchParams({ source_format: currentSourceFormat, target_format: currentTargetFormat, mapping: currentMapping });
             return '/translate/convert?' + params.toString();
         }
+
+        // Mapping switch: EDUcore (the graph's CASE -> CEDS -> CTDL-ASN chains) or the static mapping in the code.
+        // It changes ASN-CTDL output only; the badge shows what the server actually used.
+        function setMappingBadge(text, tone) {
+            const badge = document.getElementById('mappingBadge');
+            const colors = { ok: ['#d4edda', '#155724'], off: ['#e9ecef', '#495057'], warn: ['#fff3cd', '#856404'] };
+            const [bg, fg] = colors[tone] || colors.off;
+            badge.textContent = text;
+            badge.style.background = bg;
+            badge.style.color = fg;
+        }
+
+        function describeMappingInUse(usedSource) {
+            if (currentTargetFormat !== 'asn_ctdl') {
+                setMappingBadge('mapping applies to ASN-CTDL output', 'off');
+            } else if (usedSource) {
+                setMappingBadge('used: ' + (MAPPING_LABELS[usedSource] || usedSource), usedSource === 'educore' ? 'ok' : 'off');
+            }
+        }
+
+        async function loadMappingStatus() {
+            const select = document.getElementById('mappingSource');
+            const educoreOption = select.querySelector('option[value="educore"]');
+            try {
+                const status = await (await fetch('/graph-mapping')).json();
+                if (status.available) {
+                    educoreOption.disabled = false;
+                    educoreOption.textContent = `EDUcore (${status.chainCount} CASE → CEDS → CTDL-ASN chains)`;
+                    select.value = 'educore';
+                    setMappingBadge('graph connected', 'ok');
+                } else {
+                    educoreOption.disabled = true;
+                    educoreOption.textContent = 'EDUcore (not available)';
+                    select.value = 'static';
+                    select.title = status.reason || '';
+                    setMappingBadge('EDUcore graph not connected', 'warn');
+                }
+            } catch (e) {
+                educoreOption.disabled = true;
+                select.value = 'static';
+                setMappingBadge('mapping status unknown', 'warn');
+            }
+            currentMapping = select.value;
+        }
+
+        document.getElementById('mappingSource').addEventListener('change', (e) => {
+            currentMapping = e.target.value;
+            const output = document.getElementById('ieeeOutput');
+            output.className = 'output-content empty';
+            output.textContent = 'Translation results will appear here...';
+            setMappingBadge('next: ' + MAPPING_LABELS[currentMapping], 'off');
+        });
 
         function updateOutputTitle() {
             document.getElementById('outputTitle').textContent = FORMAT_LABELS[currentTargetFormat] + ' Output';
@@ -566,6 +628,7 @@
         
         // Load example data and mapping
         window.addEventListener('DOMContentLoaded', () => {
+            loadMappingStatus();
             loadExampleData();
             loadFieldMapping();
         });
@@ -852,6 +915,7 @@
                 if (response.ok) {
                     lastOutput = responseData;
                     updateInputTitle(response.headers.get('X-Source-Format'));
+                    describeMappingInUse(response.headers.get('X-Mapping-Source'));
                     updateOutput(formatJSON(responseData));
                     updateStatus(response.status, `Success (${response.status})`);
                     updateProgressStep(3, 'completed');
@@ -935,7 +999,7 @@
                 updateProgressStep(1, 'completed');
                 updateProgressStep(2, 'active');
 
-                const response = await fetch('/translate/upload-file', {
+                const response = await fetch('/translate/upload-file?mapping=' + encodeURIComponent(currentMapping), {
                     method: 'POST',
                     body: formData
                 });
@@ -965,6 +1029,7 @@
                     }
                     lastOutput = responseData;
                     updateInputTitle(response.headers.get('X-Source-Format'));
+                    describeMappingInUse(response.headers.get('X-Mapping-Source'));
 
                     // Display output
                     updateOutput(formatJSON(responseData));
