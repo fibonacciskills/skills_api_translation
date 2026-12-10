@@ -1,12 +1,11 @@
 """
 FastAPI service to translate 1EdTech CASE JSON to IEEE SCD JSON-LD.
 """
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Union
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-from pydantic import BaseModel, Field
-import re
+from pydantic import BaseModel, ConfigDict, Field
 import re
 import uuid
 import logging
@@ -18,6 +17,7 @@ import io
 import sys
 sys.path.insert(0, str(Path(__file__).parent))
 from source_formats import SOURCE_FORMATS, detect_source_format, to_case
+import graph_mappings  # CASE -> CEDS -> CTDL-ASN mappings from Neo4j when NEO4J_URL is set
 try:
     import pandas as pd
     PANDAS_AVAILABLE = True
@@ -49,6 +49,8 @@ app.add_middleware(
 
 # Pydantic models for CASE input
 class CFDocument(BaseModel):
+    # Keep CASE fields the model does not list (statusStartDate, creator, ...) so graph mappings can use them.
+    model_config = ConfigDict(extra='allow')
     identifier: str
     uri: Optional[str] = None
     title: Optional[str] = None
@@ -57,20 +59,22 @@ class CFDocument(BaseModel):
     adoptionStatus: Optional[str] = None
     version: Optional[str] = None
     lastChangeDateTime: Optional[str] = None
-    publisher: Optional[Dict[str, Any]] = None
+    # CASE 1.1 types publisher as a string and subject as a list of strings; objects are still accepted.
+    publisher: Optional[Union[str, Dict[str, Any]]] = None
     officialSourceURL: Optional[str] = None
     educationLevel: Optional[List[str]] = None
-    subject: Optional[List[Dict[str, Any]]] = None
+    subject: Optional[List[Union[str, Dict[str, Any]]]] = None
     rights: Optional[str] = None
     license: Optional[str] = None
     notes: Optional[str] = None
 
 
 class CFItem(BaseModel):
+    model_config = ConfigDict(extra='allow')
     identifier: str
     uri: Optional[str] = None
     fullStatement: Optional[str] = None
-    alternativeLabel: Optional[List[str]] = None
+    alternativeLabel: Optional[Union[str, List[str]]] = None  # a string in CASE 1.1; a list is still accepted
     CFItemType: Optional[str] = None
     hierarchyCode: Optional[str] = None
     abbreviatedStatement: Optional[str] = None
@@ -175,6 +179,9 @@ def translate_cf_document_scd(cf_doc: CFDocument, framework_id: str) -> Dict[str
 
 def translate_cf_document_asn(cf_doc: CFDocument, framework_id: str) -> Dict[str, Any]:
     """Translate CFDocument to ceasn:CompetencyFramework."""
+    graph = graph_mappings.current()
+    if graph:
+        return graph.translate_entity("Document", cf_doc, framework_id, "ceasn:CompetencyFramework")
     result = {
         "@id": framework_id,
         "@type": "ceasn:CompetencyFramework"
@@ -252,6 +259,9 @@ def translate_cf_item_scd(cf_item: CFItem, item_id: str) -> Dict[str, Any]:
 
 def translate_cf_item_asn(cf_item: CFItem, item_id: str) -> Dict[str, Any]:
     """Translate CFItem to ceasn:Competency."""
+    graph = graph_mappings.current()
+    if graph:
+        return graph.translate_entity("Item", cf_item, item_id, "ceasn:Competency")
     result = {
         "@id": item_id,
         "@type": "ceasn:Competency"
@@ -352,7 +362,14 @@ def translate_cf_association_asn(cf_assoc: CFAssociation, base_iri: Optional[str
         dest_id = f"{base_iri}#{cf_assoc.destinationNodeURI.get('identifier', '')}"
     
     results = []
-    
+
+    graph = graph_mappings.current()
+    rule = graph.association(cf_assoc.associationType) if graph else None
+    if rule:
+        # The graph's TranslatorRule names the ASN property and which CASE end is its subject.
+        ends = {"origin": origin_id, "destination": dest_id}
+        return [{"@id": ends[rule["subjectEnd"]], rule["asn"]: {"@id": ends[rule["objectEnd"]]}}]
+
     # ASN uses direct properties on Competency, not separate association objects
     if cf_assoc.associationType == "isChildOf":
         # Add isChildOf to origin competency (would need to update the competency)
@@ -1007,6 +1024,36 @@ def get_content_type_header(target_format: str) -> str:
 async def health_check():
     """Health check endpoint."""
     return {"status": "healthy", "service": "CASE to IEEE SCD Translator"}
+
+
+@app.middleware("http")
+async def mapping_choice_middleware(request: Request, call_next):
+    """Let each request pick its CTDL-ASN mapping: ?mapping=educore|static, or the X-Mapping header.
+    Translate responses say which one was used in X-Mapping-Source."""
+    choice = (request.query_params.get("mapping") or request.headers.get("x-mapping") or "").strip().lower() or None
+    if choice and choice not in graph_mappings.MAPPING_CHOICES:
+        return JSONResponse(status_code=400, content={"detail": f"mapping must be one of {list(graph_mappings.MAPPING_CHOICES)}, not '{choice}'"})
+    if choice == "educore" and graph_mappings.load() is None:
+        return JSONResponse(status_code=409, content={"detail": "EDUcore mapping requested, but the graph is not available", "status": graph_mappings.status()})
+    graph_mappings.choose(choice)
+    response = await call_next(request)
+    if request.url.path.startswith("/translate"):
+        response.headers["X-Mapping-Source"] = graph_mappings.source_in_use()
+        response.headers["Access-Control-Expose-Headers"] = "X-Mapping-Source"
+    return response
+
+
+@app.get("/graph-mapping")
+async def graph_mapping_status():
+    """Where CTDL-ASN mappings come from: the Neo4j graph (with every CASE -> CEDS -> ASN chain) or the built-in code."""
+    return graph_mappings.status()
+
+
+@app.post("/graph-mapping/reload")
+async def graph_mapping_reload():
+    """Re-read the mappings from Neo4j (after re-running educore/case_ctdlasn_mappings.cypher)."""
+    graph_mappings.load(force=True)
+    return graph_mappings.status()
 
 
 def translate_case_document(case_input: CASEInput, target_format: str = "ieee_scd"):

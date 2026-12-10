@@ -151,6 +151,10 @@ SET e += $edge, e.predicate = 'closeMatch', e.subjectSource = 'CTDLASN', e.subje
   {id:'item-modified',  kind:'direct', caseIds:['case:CFItemDType/lastChangeDateTime','case:CFPckgItemDType/lastChangeDateTime'],         asn:'ceasn:dateModified', note:'add'},
   {id:'item-altlabel',  kind:'direct', caseIds:['case:CFItemDType/alternativeLabel','case:CFPckgItemDType/alternativeLabel'],             asn:'skos:altLabel',      note:'existing. The judge links alternativeLabel to P001409 (close); this rule wins over it.'},
   {id:'doc-notes',      kind:'direct', caseIds:['case:CFDocumentDType/notes','case:CFPckgDocumentDType/notes'],                           asn:'ceasn:comment',      note:'add'},
+  // hierarchyCode is NOT a CFItem field in CASE 1.1 (CFConcept, CFSubject and CFItemType have it), so there is no CASE node
+  // to read and no CEDS card to cross. Files still send it on items and the static mapping writes it to codedNotation, so
+  // this rule keeps that as a FALLBACK: it applies only when humanCodingScheme gives no codedNotation.
+  {id:'item-hierarchyCode', kind:'direct', caseIds:['case:CFItemDType/hierarchyCode','case:CFPckgItemDType/hierarchyCode'], asn:'ceasn:codedNotation', precedence:'fallback', note:'existing in the static mapping; not a CASE 1.1 CFItem field; used only when humanCodingScheme is absent'},
 
   // association types. CASE reads: origin <associationType> destination.
   {id:'assoc-isChildOf',   kind:'association', caseIds:['case:CFAssociationDType/associationType/enum/isChildOf','case:CFPckgAssociationDType/associationType/enum/isChildOf'],     asn:'ceasn:isChildOf',             subjectEnd:'origin',      objectEnd:'destination', note:'existing'},
@@ -163,7 +167,8 @@ SET e += $edge, e.predicate = 'closeMatch', e.subjectSource = 'CTDLASN', e.subje
 UNWIND $rules AS r
 MERGE (t:TranslatorRule {translator:'case-asn', ruleId: r.id})
 SET t.kind = r.kind, t.subjectEnd = r.subjectEnd, t.objectEnd = r.objectEnd,
-    t.note = r.note, t.targetFormat = 'asn_ctdl'
+    t.note = r.note, t.targetFormat = 'asn_ctdl',
+    t.caseIds = r.caseIds, t.precedence = coalesce(r.precedence, 'normal')
 WITH t, r
 UNWIND r.caseIds AS cid
 OPTIONAL MATCH (c:ForgedNode {_source:'CASE', caseStableId: cid})
@@ -204,8 +209,8 @@ ORDER BY caseField;
 MATCH (t:TranslatorRule {translator:'case-asn'})
 OPTIONAL MATCH (t)-[:READS]->(c)
 OPTIONAL MATCH (t)-[:WRITES]->(a)
-RETURN t.ruleId, t.kind, collect(DISTINCT c.caseStableId) AS reads, a.stableId AS writes,
-       t.subjectEnd, t.objectEnd, t.note
+RETURN t.ruleId, t.kind, collect(DISTINCT c.caseStableId) AS reads, t.caseIds AS caseIds, a.stableId AS writes,
+       t.subjectEnd, t.objectEnd, t.precedence, t.note
 ORDER BY t.kind, t.ruleId;
 
 
