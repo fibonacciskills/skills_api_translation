@@ -577,9 +577,9 @@
         }
 
         // Export: save the translation as a file in the target format. The server names and formats the file
-        // (<framework-title>.case.json, .scd.jsonld or .ctdlasn.jsonld, indented, UTF-8), using the current
+        // (<framework-title>.json for CASE, .jsonld for IEEE SCD and ASN-CTDL; indented, UTF-8), using the current
         // input, formats and mapping. Input that is not JSON (a CSV or Excel upload) saves the output shown instead.
-        const EXPORT_EXTENSIONS = { case: 'case.json', ieee_scd: 'scd.jsonld', asn_ctdl: 'ctdlasn.jsonld' };
+        const EXPORT_EXTENSIONS = { case: 'json', ieee_scd: 'jsonld', asn_ctdl: 'jsonld' };
         let lastOutputTargetFormat = null;
 
         function setDownloadEnabled(enabled) {

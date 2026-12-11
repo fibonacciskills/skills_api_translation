@@ -62,9 +62,9 @@ def test_string_publisher_and_subject_translate(client, target):
 @pytest.mark.parametrize(
     "target, filename, media_type",
     [
-        ("case", "media-ai-literacy.case.json", "application/json"),
-        ("ieee_scd", "media-ai-literacy.scd.jsonld", "application/ld+json"),
-        ("asn_ctdl", "media-ai-literacy.ctdlasn.jsonld", "application/ld+json"),
+        ("case", "media-ai-literacy.json", "application/json"),
+        ("ieee_scd", "media-ai-literacy.jsonld", "application/ld+json"),
+        ("asn_ctdl", "media-ai-literacy.jsonld", "application/ld+json"),
     ],
 )
 def test_export_saves_a_file_in_the_target_format(client, target, filename, media_type):
@@ -83,5 +83,5 @@ def test_export_keeps_non_ascii_text(client):
     document = copy.deepcopy(DOCUMENT)
     document["CFDocument"]["title"] = "Compétences numériques"
     response = client.post("/translate/convert?source_format=case&target_format=asn_ctdl&mapping=static&download=true", json=document)
-    assert response.headers["x-export-filename"] == "comp-tences-num-riques.ctdlasn.jsonld"
+    assert response.headers["x-export-filename"] == "comp-tences-num-riques.jsonld"
     assert "Compétences numériques" in response.content.decode("utf-8")

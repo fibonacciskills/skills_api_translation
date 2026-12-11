@@ -1217,7 +1217,7 @@ def convert_document(document: Dict[str, Any], source_format: str = "auto", targ
 
 # Export: the file extension and media type each target format is saved as.
 # CASE is plain JSON (a CFPackage); IEEE SCD and ASN-CTDL are JSON-LD, with the format's profile on the media type.
-EXPORT_EXTENSIONS = {"case": "case.json", "ieee_scd": "scd.jsonld", "asn_ctdl": "ctdlasn.jsonld"}
+EXPORT_EXTENSIONS = {"case": "json", "ieee_scd": "jsonld", "asn_ctdl": "jsonld"}
 
 
 def export_media_type(target_format: str) -> str:
@@ -1238,7 +1238,7 @@ def _document_title(result: Dict[str, Any]) -> Optional[str]:
 
 
 def export_filename(result: Dict[str, Any], target_format: str) -> str:
-    """e.g. 'cps-media-ai-literacy.ctdlasn.jsonld': the framework title as a slug, then the format's extension."""
+    """e.g. 'cps-media-ai-literacy.jsonld': the framework title as a slug, then .json (CASE) or .jsonld (IEEE SCD, ASN-CTDL)."""
     slug = re.sub(r"[^a-z0-9]+", "-", (_document_title(result) or "translation").lower()).strip("-")[:80] or "translation"
     return f"{slug}.{EXPORT_EXTENSIONS.get(target_format, 'json')}"
 
@@ -1270,7 +1270,7 @@ async def translate_convert(
     - source_format: auto (default), case, ieee_scd or asn_ctdl
     - target_format: case, ieee_scd (default) or asn_ctdl
     - download: true returns the result as a file to save: indented, with Content-Disposition naming it
-      <framework-title>.case.json, .scd.jsonld or .ctdlasn.jsonld (also given in X-Export-Filename)
+      <framework-title>.json (CASE) or .jsonld (IEEE SCD, ASN-CTDL) (also given in X-Export-Filename)
     - mapping: educore or static (ASN-CTDL output; see /graph-mapping)
 
     Non-CASE input is first read into CASE, then translated to the target.
