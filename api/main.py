@@ -4,7 +4,7 @@ FastAPI service to translate 1EdTech CASE JSON to IEEE SCD JSON-LD.
 from typing import List, Optional, Dict, Any, Union
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request, Header
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 import re
 import uuid
@@ -1215,12 +1215,45 @@ def convert_document(document: Dict[str, Any], source_format: str = "auto", targ
     return translate_case_document(case_input, target_format), source_format
 
 
-def _converted_response(result: Dict[str, Any], source_format: str, target_format: str) -> JSONResponse:
-    content_type = "application/json" if target_format == "case" else get_content_type_header(target_format)
-    return JSONResponse(
-        content=result,
-        headers={"Content-Type": content_type, "X-Source-Format": source_format, "X-Target-Format": target_format},
-    )
+# Export: the file extension and media type each target format is saved as.
+# CASE is plain JSON (a CFPackage); IEEE SCD and ASN-CTDL are JSON-LD, with the format's profile on the media type.
+EXPORT_EXTENSIONS = {"case": "case.json", "ieee_scd": "scd.jsonld", "asn_ctdl": "ctdlasn.jsonld"}
+
+
+def export_media_type(target_format: str) -> str:
+    return "application/json" if target_format == "case" else get_content_type_header(target_format)
+
+
+def _document_title(result: Dict[str, Any]) -> Optional[str]:
+    """The framework's title from a translated document: CFDocument.title, or the name on its JSON-LD framework node."""
+    if isinstance(result.get("CFDocument"), dict):
+        return result["CFDocument"].get("title")
+    for node in result.get("@graph", []):
+        if isinstance(node, dict) and str(node.get("@type", "")).endswith("CompetencyFramework"):
+            name = node.get("ceasn:name") or node.get("scd:name") or node.get("name")
+            if isinstance(name, dict):  # a language map, e.g. {"en-US": "..."}
+                name = next(iter(name.values()), None)
+            return name if isinstance(name, str) else None
+    return None
+
+
+def export_filename(result: Dict[str, Any], target_format: str) -> str:
+    """e.g. 'cps-media-ai-literacy.ctdlasn.jsonld': the framework title as a slug, then the format's extension."""
+    slug = re.sub(r"[^a-z0-9]+", "-", (_document_title(result) or "translation").lower()).strip("-")[:80] or "translation"
+    return f"{slug}.{EXPORT_EXTENSIONS.get(target_format, 'json')}"
+
+
+def _converted_response(result: Dict[str, Any], source_format: str, target_format: str, download: bool = False):
+    headers = {"Content-Type": export_media_type(target_format), "X-Source-Format": source_format, "X-Target-Format": target_format}
+    if not download:
+        return JSONResponse(content=result, headers=headers)
+    # A file to save: indented, UTF-8 as written (no \u escapes), with a filename in the right format.
+    filename = export_filename(result, target_format)
+    headers["Content-Disposition"] = f'attachment; filename="{filename}"'
+    headers["X-Export-Filename"] = filename
+    headers["Access-Control-Expose-Headers"] = "Content-Disposition, X-Export-Filename, X-Source-Format, X-Target-Format, X-Mapping-Source"
+    body = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
+    return Response(content=body.encode("utf-8"), media_type=None, headers=headers)
 
 
 @app.post("/translate/convert")
@@ -1228,6 +1261,7 @@ async def translate_convert(
     document: Dict[str, Any],
     source_format: str = "auto",
     target_format: str = "ieee_scd",
+    download: bool = False,
 ):
     """
     Translate between any of CASE, IEEE SCD and ASN-CTDL.
@@ -1235,13 +1269,16 @@ async def translate_convert(
     The body is the input document as-is. Query parameters:
     - source_format: auto (default), case, ieee_scd or asn_ctdl
     - target_format: case, ieee_scd (default) or asn_ctdl
+    - download: true returns the result as a file to save: indented, with Content-Disposition naming it
+      <framework-title>.case.json, .scd.jsonld or .ctdlasn.jsonld (also given in X-Export-Filename)
+    - mapping: educore or static (ASN-CTDL output; see /graph-mapping)
 
     Non-CASE input is first read into CASE, then translated to the target.
     The detected source format is returned in the X-Source-Format header.
     """
     try:
         result, detected = convert_document(document, source_format, target_format)
-        return _converted_response(result, detected, target_format)
+        return _converted_response(result, detected, target_format, download)
     except HTTPException:
         raise
     except Exception as e:

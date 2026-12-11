@@ -475,6 +475,7 @@
             <div class="panel">
                 <div class="panel-header">
                     <span id="outputTitle">IEEE SCD Output</span>
+                    <button id="downloadBtn" onclick="downloadOutput()" disabled title="Translate first, then save the result as a file in the target format" style="padding: 4px 10px; font-size: 12px; border: 1px solid #dee2e6; background: white; border-radius: 4px; cursor: pointer;">&#8681; Download</button>
                 </div>
                 <div class="panel-content">
                     <div class="output-content empty" id="ieeeOutput">Translation results will appear here...</div>
@@ -575,11 +576,72 @@
             currentMapping = select.value;
         }
 
+        // Export: save the translation as a file in the target format. The server names and formats the file
+        // (<framework-title>.case.json, .scd.jsonld or .ctdlasn.jsonld, indented, UTF-8), using the current
+        // input, formats and mapping. Input that is not JSON (a CSV or Excel upload) saves the output shown instead.
+        const EXPORT_EXTENSIONS = { case: 'case.json', ieee_scd: 'scd.jsonld', asn_ctdl: 'ctdlasn.jsonld' };
+        let lastOutputTargetFormat = null;
+
+        function setDownloadEnabled(enabled) {
+            const btn = document.getElementById('downloadBtn');
+            btn.disabled = !enabled;
+            btn.style.opacity = enabled ? '1' : '0.5';
+            btn.style.cursor = enabled ? 'pointer' : 'not-allowed';
+        }
+
+        function saveBlob(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        function localExportName(output, targetFormat) {
+            let title = output && output.CFDocument && output.CFDocument.title;
+            if (!title && output && Array.isArray(output['@graph'])) {
+                const framework = output['@graph'].find(n => String(n['@type'] || '').endsWith('CompetencyFramework'));
+                title = framework && (framework['ceasn:name'] || framework['scd:name']);
+            }
+            const slug = String(title || 'translation').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'translation';
+            return `${slug}.${EXPORT_EXTENSIONS[targetFormat] || 'json'}`;
+        }
+
+        async function downloadOutput() {
+            if (!lastOutput) {
+                alert('Translate something first');
+                return;
+            }
+            const targetFormat = lastOutputTargetFormat || currentTargetFormat;
+            let input = null;
+            try { input = JSON.parse(document.getElementById('caseInput').value); } catch (_) { input = null; }
+            if (input && targetFormat === currentTargetFormat) {
+                try {
+                    const response = await fetch(getApiUrl() + '&download=true', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(input),
+                    });
+                    if (response.ok) {
+                        const filename = response.headers.get('X-Export-Filename') || localExportName(lastOutput, targetFormat);
+                        saveBlob(await response.blob(), filename);
+                        return;
+                    }
+                } catch (_) { /* fall back to the output already shown */ }
+            }
+            const mediaType = targetFormat === 'case' ? 'application/json' : 'application/ld+json';
+            saveBlob(new Blob([JSON.stringify(lastOutput, null, 2) + '\n'], { type: mediaType }), localExportName(lastOutput, targetFormat));
+        }
+
         document.getElementById('mappingSource').addEventListener('change', (e) => {
             currentMapping = e.target.value;
             const output = document.getElementById('ieeeOutput');
             output.className = 'output-content empty';
             output.textContent = 'Translation results will appear here...';
+            setDownloadEnabled(false);
             setMappingBadge('next: ' + MAPPING_LABELS[currentMapping], 'off');
         });
 
@@ -622,6 +684,7 @@
             const output = document.getElementById('ieeeOutput');
             output.className = 'output-content empty';
             output.textContent = 'Translation results will appear here...';
+            setDownloadEnabled(false);
         });
         
         updateOutputTitle();
@@ -629,6 +692,7 @@
         // Load example data and mapping
         window.addEventListener('DOMContentLoaded', () => {
             loadMappingStatus();
+            setDownloadEnabled(false);
             loadExampleData();
             loadFieldMapping();
         });
@@ -914,6 +978,8 @@
 
                 if (response.ok) {
                     lastOutput = responseData;
+                    lastOutputTargetFormat = currentTargetFormat;
+                    setDownloadEnabled(true);
                     updateInputTitle(response.headers.get('X-Source-Format'));
                     describeMappingInUse(response.headers.get('X-Mapping-Source'));
                     updateOutput(formatJSON(responseData));
@@ -1028,6 +1094,8 @@
                         document.getElementById('requestPayload').textContent = fileContent.substring(0, 2000);
                     }
                     lastOutput = responseData;
+                    lastOutputTargetFormat = currentTargetFormat;
+                    setDownloadEnabled(true);
                     updateInputTitle(response.headers.get('X-Source-Format'));
                     describeMappingInUse(response.headers.get('X-Mapping-Source'));
 

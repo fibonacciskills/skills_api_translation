@@ -2,7 +2,9 @@
 CASE documents as publishers send them: publisher as a string, subject as a list of strings, alternativeLabel as a
 string (CASE 1.0 and 1.1 both type them so). Runs against api/main.py with the static mapping; no graph needed.
 """
+import copy
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -55,3 +57,31 @@ def test_string_publisher_and_subject_translate(client, target):
     framework = response.json()["@graph"][0]
     publisher = framework.get("ceasn:publisher", framework.get("scd:publisher"))
     assert publisher == "Example School District"
+
+
+@pytest.mark.parametrize(
+    "target, filename, media_type",
+    [
+        ("case", "media-ai-literacy.case.json", "application/json"),
+        ("ieee_scd", "media-ai-literacy.scd.jsonld", "application/ld+json"),
+        ("asn_ctdl", "media-ai-literacy.ctdlasn.jsonld", "application/ld+json"),
+    ],
+)
+def test_export_saves_a_file_in_the_target_format(client, target, filename, media_type):
+    response = client.post(f"/translate/convert?source_format=case&target_format={target}&mapping=static&download=true", json=DOCUMENT)
+    assert response.status_code == 200, response.text
+    assert response.headers["content-disposition"] == f'attachment; filename="{filename}"'
+    assert response.headers["x-export-filename"] == filename
+    assert response.headers["content-type"].startswith(media_type)
+    assert response.text.startswith("{\n  ")  # indented for a person to read
+    exported = json.loads(response.text)
+    plain = client.post(f"/translate/convert?source_format=case&target_format={target}&mapping=static", json=DOCUMENT).json()
+    assert exported == plain  # the file holds exactly the translation shown
+
+
+def test_export_keeps_non_ascii_text(client):
+    document = copy.deepcopy(DOCUMENT)
+    document["CFDocument"]["title"] = "Compétences numériques"
+    response = client.post("/translate/convert?source_format=case&target_format=asn_ctdl&mapping=static&download=true", json=document)
+    assert response.headers["x-export-filename"] == "comp-tences-num-riques.ctdlasn.jsonld"
+    assert "Compétences numériques" in response.content.decode("utf-8")
