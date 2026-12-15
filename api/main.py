@@ -18,6 +18,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).parent))
 from source_formats import SOURCE_FORMATS, detect_source_format, to_case
 import graph_mappings  # CASE -> CEDS -> CTDL-ASN mappings from Neo4j when NEO4J_URL is set
+import educore_translator  # generic any-pair translation through EDUcore hub cards
 try:
     import pandas as pd
     PANDAS_AVAILABLE = True
@@ -1038,8 +1039,12 @@ async def mapping_choice_middleware(request: Request, call_next):
     graph_mappings.choose(choice)
     response = await call_next(request)
     if request.url.path.startswith("/translate"):
-        response.headers["X-Mapping-Source"] = graph_mappings.source_in_use()
-        response.headers["Access-Control-Expose-Headers"] = "X-Mapping-Source"
+        if "X-Mapping-Source" not in response.headers:  # an endpoint may say for itself (the generic translator does)
+            response.headers["X-Mapping-Source"] = graph_mappings.source_in_use()
+        exposed = [h.strip() for h in response.headers.get("Access-Control-Expose-Headers", "").split(",") if h.strip()]
+        if "X-Mapping-Source" not in exposed:
+            exposed.append("X-Mapping-Source")
+        response.headers["Access-Control-Expose-Headers"] = ", ".join(exposed)
     return response
 
 
@@ -1051,9 +1056,50 @@ async def graph_mapping_status():
 
 @app.post("/graph-mapping/reload")
 async def graph_mapping_reload():
-    """Re-read the mappings from Neo4j (after re-running educore/case_ctdlasn_mappings.cypher)."""
+    """Re-read the mappings from Neo4j (after re-running educore/case_ctdlasn_mappings.cypher), and the generic
+    translator's model of the standards."""
     graph_mappings.load(force=True)
+    educore_translator.load_model(force=True)
     return graph_mappings.status()
+
+
+@app.get("/educore/formats")
+async def educore_formats():
+    """The generic translator: which formats the graph holds, and for each pair how many source properties reach the
+    target through a hub card."""
+    return educore_translator.status()
+
+
+@app.post("/translate/educore")
+async def translate_educore(
+    document: Dict[str, Any],
+    source_format: str = "auto",
+    target_format: str = "asn_ctdl",
+    download: bool = False,
+    min_score: float = educore_translator.DEFAULT_MIN_SCORE,
+):
+    """
+    Generic translation through EDUcore: any registered format to any other (case, ieee_scd, asn_ctdl),
+    with no per-pair code. Each field follows source property -> hub card (CEDS or CTDL) <- target property.
+
+    Returns {"document": <the translation>, "report": <for every field, its path or why it was not mapped>}.
+    With download=true returns only the document, as a file named like /translate/convert's exports.
+    min_score (0-1, default 0.3): paths scoring lower are reported, not used. A path's score is each hop's predicate
+    strength (exact 1, close 0.8, narrow/broad 0.6, related 0.4) times its mapping confidence, multiplied over both hops.
+    """
+    model = educore_translator.load_model()
+    if model is None:
+        raise HTTPException(status_code=409, detail=f"The EDUcore graph is not available: {educore_translator.status().get('reason')}")
+    try:
+        result = educore_translator.translate(model, document, source_format, target_format, min_score)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    headers = {"X-Mapping-Source": "educore-generic", "X-Source-Format": result["report"]["source"], "X-Target-Format": target_format}
+    if download:
+        response = _converted_response(result["document"], result["report"]["source"], target_format, download=True)
+        response.headers.update(headers)
+        return response
+    return JSONResponse(content=result, headers=headers)
 
 
 def translate_case_document(case_input: CASEInput, target_format: str = "ieee_scd"):

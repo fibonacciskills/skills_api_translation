@@ -1,6 +1,11 @@
 // =====================================================================
 // CASE 1.1 -> CTDL-ASN mappings for the EDUcore graph
-// Manifest checked against: educore-2026-10-30 (CEDS hub 14.0.0.0)
+// Source: https://github.com/fibonacciskills/skills_api_translation/blob/main/educore/case_ctdlasn_mappings.cypher
+// Read by the translator app: api/graph_mappings.py runs queries 3b and 3c (its "EDUcore (CASE -> CEDS -> CTDL-ASN)" mapping).
+//
+// Why: EDUcore links CASE properties to CEDS cards, but bridges CTDL-ASN only to
+// the CTDL hub, so it has no CASE -> CEDS -> CTDL-ASN path of its own. This script
+// supplies the CTDL-ASN half on the same CEDS competency cards.
 //
 // What this does
 //   Part 1  Hub edges. For each field mapping the translator uses, attach the
@@ -9,20 +14,38 @@
 //           answer "CASE field -> ASN property" through one card, the way it
 //           pairs every other standard.
 //   Part 2  Translator rules. Things a hub card cannot say: @id identity,
-//           association type -> ASN property (with direction), and fields
-//           that have no CEDS card. Stored as separate :TranslatorRule nodes
-//           so they never pass for EDUcore mappings.
-//   Part 3  Check queries: what did not match, and the read query the
-//           translator would run.
+//           association type -> ASN property (with direction), fields that
+//           have no CEDS card, and a fallback for a field CASE 1.1 does not
+//           define on items. Stored as separate :TranslatorRule nodes so they
+//           never pass for EDUcore mappings.
+//   Part 3  Check queries: what did not match, and the read queries the
+//           translator runs.
+//
+// Needs: the CASE and CTDLASN forged nodes (caseStableId 'case:<Type>/<field>',
+// CTDL-ASN stableId CURIEs such as 'ceasn:competencyText') and the CEDS 14.0.0.0
+// property cards in the Competency Framework and Competency Definition domains.
+//
+// Verified 2026-12-15 against a copy of ed-core.org's graph (manifest
+// educore-2026-10-30, CEDS hub 14.0.0.0): 51 chains (3b), 14 rules (3c), and
+// one row without a node in 3a, CFPckgItemDType/CFDocumentURI, which is expected.
 //
 // Every edge written here is tagged mappingSource 'case-asn-translator'.
 // MERGE keys on that tag, so the script never touches the judge's own edges
 // and can be re-run safely. To undo: see the last block.
 //
 // Run against a copy of the graph you control. EDUcore is a forged build
-// (manifest hash, build attestations): hand writes to its live instance
-// would be lost on the next build. For the shared graph, send these rows
-// to the EDUcore maintainers as a recipe input instead.
+// (manifest hash, build attestations): hand writes to a built graph are lost
+// on the next build. For the shared graph, send these rows to the EDUcore
+// maintainers as a recipe input instead.
+//
+// How to run
+//   Neo4j Browser: turn on "Enable multi statement query editor" in settings,
+//     paste the whole file and run it.
+//   cypher-shell: it reads a :param only when the whole value is on one line,
+//     so join each ":param name => ..." block onto a single line first (drop
+//     the // comments inside it), then:
+//       cypher-shell -u <user> -p <password> --format plain < case_ctdlasn_mappings.ready.cypher
+//     Expected output: the 3a row above, 51 rows from 3b and 14 from 3c.
 // =====================================================================
 
 
@@ -32,8 +55,9 @@
 // relation for each hop. A field is written for both the plain CASE type
 // (CFItemDType) and the package type (CFPckgItemDType); rows whose CASE
 // node doesn't exist are skipped (Part 3 lists them).
-//   status 'existing' = the translator does this today
-//   status 'add'      = a field we agreed to add
+//   status 'existing' = the static (built-in) mapping already writes this field
+//   status 'add'      = a field we agreed to add; only the EDUcore mapping writes it
+// The status is stored on each CASE-side edge as translatorStatus.
 // ---------------------------------------------------------------------
 
 :param rows => [
@@ -137,6 +161,15 @@ SET e += $edge, e.predicate = 'closeMatch', e.subjectSource = 'CTDLASN', e.subje
 //   kind 'association'  a CFAssociation of this type becomes a property on a
 //                       competency. subjectEnd/objectEnd say which end of the
 //                       association carries the property and which it points to.
+// Stored on each rule:
+//   caseIds     the CASE fields it reads, as written in the rule, including
+//               fields with no forged CASE node (READS edges exist only where
+//               the node does); the translator reads this list
+//   precedence  'normal', or 'fallback': used only when no other source
+//               writes that ASN property. When two sources write one
+//               single-valued property, an exact CEDS match or a normal rule
+//               wins over a close match, which wins over a fallback; list
+//               values merge.
 // ---------------------------------------------------------------------
 
 :param rules => [
@@ -159,7 +192,7 @@ SET e += $edge, e.predicate = 'closeMatch', e.subjectSource = 'CTDLASN', e.subje
   // association types. CASE reads: origin <associationType> destination.
   {id:'assoc-isChildOf',   kind:'association', caseIds:['case:CFAssociationDType/associationType/enum/isChildOf','case:CFPckgAssociationDType/associationType/enum/isChildOf'],     asn:'ceasn:isChildOf',             subjectEnd:'origin',      objectEnd:'destination', note:'existing'},
   {id:'assoc-precedes',    kind:'association', caseIds:['case:CFAssociationDType/associationType/enum/precedes','case:CFPckgAssociationDType/associationType/enum/precedes'],       asn:'ceasn:prerequisiteAlignment', subjectEnd:'destination', objectEnd:'origin',      note:'existing, direction corrected: the later competency names its prerequisite'},
-  {id:'assoc-hasSkillLevel',kind:'association',caseIds:['case:CFAssociationDType/associationType/enum/hasSkillLevel','case:CFPckgAssociationDType/associationType/enum/hasSkillLevel'], asn:'asn:hasProgressionLevel',   subjectEnd:'origin',      objectEnd:'destination', note:'existing in the CSV; main.py writes a comment instead'},
+  {id:'assoc-hasSkillLevel',kind:'association',caseIds:['case:CFAssociationDType/associationType/enum/hasSkillLevel','case:CFPckgAssociationDType/associationType/enum/hasSkillLevel'], asn:'asn:hasProgressionLevel',   subjectEnd:'origin',      objectEnd:'destination', note:'in the field-mapping CSV; the EDUcore mapping writes it, the static mapping writes a comment instead'},
   {id:'assoc-exactMatchOf',kind:'association', caseIds:['case:CFAssociationDType/associationType/enum/exactMatchOf','case:CFPckgAssociationDType/associationType/enum/exactMatchOf'], asn:'ceasn:exactAlignment',        subjectEnd:'origin',      objectEnd:'destination', note:'option from the review'},
   {id:'assoc-isRelatedTo', kind:'association', caseIds:['case:CFAssociationDType/associationType/enum/isRelatedTo','case:CFPckgAssociationDType/associationType/enum/isRelatedTo'],   asn:'skos:related',                subjectEnd:'origin',      objectEnd:'destination', note:'option from the review'}
 ];
@@ -198,6 +231,8 @@ RETURN t + '/' + r.field AS caseField, r.asn AS asn, r.ceds AS card,
 
 // 3b. The lookup the translator runs: every CASE field -> ASN property,
 //     through one CEDS card, using only this translator's edges.
+//     Expect 51 rows: 26 fields, each for the plain and the package CASE type,
+//     less CFPckgItemDType/CFDocumentURI.
 MATCH (c:ForgedNode {_source:'CASE'})-[m1 {mappingSource:'case-asn-translator'}]->(h:HubReference)
       <-[m2 {mappingSource:'case-asn-translator'}]-(a:ForgedNode {_source:'CTDLASN'})
 RETURN c.caseStableId AS caseField, a.stableId AS asnProperty,
@@ -205,7 +240,7 @@ RETURN c.caseStableId AS caseField, a.stableId AS asnProperty,
        type(m1) AS caseHop, type(m2) AS asnHop, m1.translatorStatus AS status
 ORDER BY caseField;
 
-// 3c. The rules the translator applies on top.
+// 3c. The rules the translator applies on top. Expect 14 rows.
 MATCH (t:TranslatorRule {translator:'case-asn'})
 OPTIONAL MATCH (t)-[:READS]->(c)
 OPTIONAL MATCH (t)-[:WRITES]->(a)

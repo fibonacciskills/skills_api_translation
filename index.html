@@ -436,10 +436,15 @@
                     <div>
                         <label for="mappingSource" style="margin-right: 8px; font-weight: 600;" title="Where ASN-CTDL field mappings come from">Mapping:</label>
                         <select id="mappingSource" style="padding: 8px 12px; font-size: 14px; border: 1px solid #dee2e6; border-radius: 4px; cursor: pointer;">
+                            <option value="generic">EDUcore generic (any pair)</option>
                             <option value="educore">EDUcore (CASE → CEDS → CTDL-ASN)</option>
                             <option value="static">Static mapping</option>
                         </select>
                         <span id="mappingBadge" style="margin-left: 8px; font-size: 12px; padding: 3px 8px; border-radius: 10px; background: #e9ecef; color: #495057;"></span>
+                        <span id="minScoreWrap" style="margin-left: 8px; font-size: 13px;" title="EDUcore generic: paths scoring lower are reported, not used. Score = each hop's predicate strength (exact 1, close 0.8, narrow/broad 0.6) x its confidence, over both hops.">
+                            <label for="minScore" style="font-weight: 600;">Min score</label>
+                            <input id="minScore" type="number" min="0" max="1" step="0.05" value="0.3" style="width: 64px; padding: 6px; border: 1px solid #dee2e6; border-radius: 4px;">
+                        </span>
                     </div>
                     <div>
                         <label for="fileInput" style="margin-right: 8px; font-weight: 600;">Upload File:</label>
@@ -481,6 +486,14 @@
                     <div class="output-content empty" id="ieeeOutput">Translation results will appear here...</div>
                 </div>
             </div>
+        </div>
+
+        <div id="reportSection" style="display: none; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; overflow: hidden;">
+            <div style="padding: 12px 16px; background: #f8f9fa; border-bottom: 1px solid #dee2e6; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <strong>Translation report: how each field crossed EDUcore</strong>
+                <span id="reportSummary" style="font-size: 13px; color: #495057;"></span>
+            </div>
+            <div id="reportContent" style="padding: 12px 16px; font-size: 13px; overflow-x: auto;"></div>
         </div>
 
         <div class="info-section">
@@ -525,11 +538,64 @@
         let currentSourceFormat = 'auto';
         let currentMapping = 'static';
         const FORMAT_LABELS = { case: 'CASE 1.1', ieee_scd: 'IEEE SCD', asn_ctdl: 'ASN-CTDL' };
-        const MAPPING_LABELS = { educore: 'EDUcore', static: 'Static' };
+        const MAPPING_LABELS = { generic: 'EDUcore generic', 'educore-generic': 'EDUcore generic', educore: 'EDUcore', static: 'Static' };
 
         function getApiUrl() {
+            if (currentMapping === 'generic') {
+                // Generic: any pair, every field through an EDUcore hub card; the response carries a report.
+                const params = new URLSearchParams({ source_format: currentSourceFormat, target_format: currentTargetFormat,
+                                                     min_score: document.getElementById('minScore').value || '0.3' });
+                return '/translate/educore?' + params.toString();
+            }
             const params = new URLSearchParams({ source_format: currentSourceFormat, target_format: currentTargetFormat, mapping: currentMapping });
             return '/translate/convert?' + params.toString();
+        }
+
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        const STATUS_COLORS = { mapped: '#155724', identity: '#004085', 'no hub path': '#856404', 'no hub path into the chosen class': '#856404',
+                                'below the minimum score': '#856404', 'not in the source standard': '#721c24' };
+
+        function showMinScore() {
+            document.getElementById('minScoreWrap').style.display = currentMapping === 'generic' ? 'inline' : 'none';
+        }
+
+        function renderReport(report) {
+            const section = document.getElementById('reportSection');
+            if (!report) { section.style.display = 'none'; return; }
+            const sum = report.summary || {};
+            document.getElementById('reportSummary').textContent =
+                `${sum.fieldsMapped} of ${sum.fieldsTotal} fields mapped · ${sum.objectsMapped} of ${sum.objects} objects · ${FORMAT_LABELS[report.source] || report.source} → ${FORMAT_LABELS[report.target] || report.target} · min score ${report.minScore} · graph ${report.graph}`;
+            const parts = [];
+            (report.notes || []).forEach(n => parts.push(`<div style="color:#856404; margin-bottom:6px;">${escapeHtml(n)}</div>`));
+            for (const obj of report.objects || []) {
+                if (String(obj.status || '').startsWith('container')) continue;
+                const head = `${escapeHtml(obj.sourceClass)} <span style="color:#6c757d;">${escapeHtml(obj.sourceId)}</span> → <strong>${escapeHtml(obj.targetClass || 'not mapped')}</strong>`;
+                const candidates = obj.classCandidates ? Object.entries(obj.classCandidates).map(([c, v]) => `${c} ${v}`).join(', ') : '';
+                const rows = (obj.fields || []).map(f => {
+                    const color = STATUS_COLORS[f.status] || '#6c757d';
+                    const p = f.path;
+                    const via = p ? `${escapeHtml(p.hub)}: ${escapeHtml(p.cardName || '')}`
+                        : (f.elsewhere ? `${f.bestScore !== undefined ? 'best ' + f.bestScore + ' → ' : 'elsewhere: '}${escapeHtml(f.elsewhere.join(', '))}` : '');
+                    const hops = p ? p.hops.map(h => `${escapeHtml(h.predicate.replace('_MATCH', '').toLowerCase())} (${escapeHtml(h.mappingSource)}, ${h.confidence})`).join(' → ') : '';
+                    return `<tr><td style="padding:3px 8px;"><code>${escapeHtml(f.key)}</code></td>
+                        <td style="padding:3px 8px; color:${color}; white-space:nowrap;">${escapeHtml(f.status || '')}</td>
+                        <td style="padding:3px 8px;"><code>${escapeHtml(p ? p.targetProperty : '')}</code></td>
+                        <td style="padding:3px 8px;">${via}</td>
+                        <td style="padding:3px 8px; color:#495057;">${hops}</td>
+                        <td style="padding:3px 8px; text-align:right;">${p ? p.score : ''}</td></tr>`;
+                }).join('');
+                parts.push(`<details style="margin-bottom:8px;" ${obj.targetClass ? 'open' : ''}>
+                    <summary style="cursor:pointer; padding:4px 0;">${head}${obj.status ? ` <span style="color:#856404;">(${escapeHtml(obj.status)})</span>` : ''}</summary>
+                    ${candidates ? `<div style="color:#6c757d; margin:2px 0 6px 16px;">class scores: ${escapeHtml(candidates)}</div>` : ''}
+                    <table style="border-collapse:collapse; margin-left:16px;">
+                    <thead><tr style="text-align:left; color:#6c757d;"><th style="padding:3px 8px;">Source field</th><th style="padding:3px 8px;">Status</th><th style="padding:3px 8px;">Target field</th><th style="padding:3px 8px;">Via hub card</th><th style="padding:3px 8px;">Hops</th><th style="padding:3px 8px;">Score</th></tr></thead>
+                    <tbody>${rows}</tbody></table></details>`);
+            }
+            document.getElementById('reportContent').innerHTML = parts.join('');
+            section.style.display = 'block';
         }
 
         // Mapping switch: EDUcore (the graph's CASE -> CEDS -> CTDL-ASN chains) or the static mapping in the code.
@@ -544,7 +610,9 @@
         }
 
         function describeMappingInUse(usedSource) {
-            if (currentTargetFormat !== 'asn_ctdl') {
+            if (usedSource === 'educore-generic') {
+                setMappingBadge('used: EDUcore generic', 'ok');
+            } else if (currentTargetFormat !== 'asn_ctdl') {
                 setMappingBadge('mapping applies to ASN-CTDL output', 'off');
             } else if (usedSource) {
                 setMappingBadge('used: ' + (MAPPING_LABELS[usedSource] || usedSource), usedSource === 'educore' ? 'ok' : 'off');
@@ -573,7 +641,17 @@
                 select.value = 'static';
                 setMappingBadge('mapping status unknown', 'warn');
             }
+            const genericOption = select.querySelector('option[value="generic"]');
+            try {
+                const formats = await (await fetch('/educore/formats')).json();
+                genericOption.disabled = !formats.available;
+                genericOption.textContent = formats.available ? 'EDUcore generic (any pair, through hub cards)' : 'EDUcore generic (not available)';
+                if (formats.available) select.value = 'generic';
+            } catch (e) {
+                genericOption.disabled = true;
+            }
             currentMapping = select.value;
+            showMinScore();
         }
 
         // Export: save the translation as a file in the target format. The server names and formats the file
@@ -638,6 +716,8 @@
 
         document.getElementById('mappingSource').addEventListener('change', (e) => {
             currentMapping = e.target.value;
+            showMinScore();
+            renderReport(null);
             const output = document.getElementById('ieeeOutput');
             output.className = 'output-content empty';
             output.textContent = 'Translation results will appear here...';
@@ -679,6 +759,7 @@
         // Handle format selection change
         document.getElementById('targetFormat').addEventListener('change', (e) => {
             currentTargetFormat = e.target.value;
+            renderReport(null);
             updateOutputTitle();
             // Clear output when format changes
             const output = document.getElementById('ieeeOutput');
@@ -977,6 +1058,9 @@
                 document.getElementById('responsePayload').innerHTML = syntaxHighlight(responseData);
 
                 if (response.ok) {
+                    const isGeneric = response.headers.get('X-Mapping-Source') === 'educore-generic' && responseData && responseData.document;
+                    renderReport(isGeneric ? responseData.report : null);
+                    if (isGeneric) responseData = responseData.document;
                     lastOutput = responseData;
                     lastOutputTargetFormat = currentTargetFormat;
                     setDownloadEnabled(true);
@@ -1033,6 +1117,16 @@
 
             const validExtensions = ['.json', '.csv', '.xlsx', '.xls'];
             const fileExtension = '.' + file.name.split('.').pop().toLowerCase();
+            if (currentMapping === 'generic') {
+                // The generic translator reads JSON documents: load the file and translate it like pasted input.
+                if (fileExtension !== '.json') {
+                    alert('EDUcore generic translates JSON files; pick another mapping for CSV or Excel uploads.');
+                    return;
+                }
+                document.getElementById('caseInput').value = await file.text();
+                await translate();
+                return;
+            }
             if (!validExtensions.includes(fileExtension)) {
                 alert('Please select a supported file (.json, .csv, .xlsx, .xls)');
                 return;
