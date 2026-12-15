@@ -36,8 +36,6 @@ FORMATS: Dict[str, Dict[str, Any]] = {
         "prefixes": {"ceasn": "https://purl.org/ctdlasn/terms/", "asn": "http://purl.org/ASN/schema/core/",
                      "skos": "http://www.w3.org/2004/02/skos/core#", "ceterms": "https://purl.org/ctdl/terms/"},
     },
-    "open_badges": {"standard": "OpenBadges", "label": "Open Badges 3.0", "shape": "json", "rootClass": "openbadges:AchievementCredential",
-                    "idKeys": ["id"]},
 }
 
 # How much a hop's predicate keeps of the meaning (SKOS mapping predicates).
@@ -213,8 +211,6 @@ def detect_format(document: Dict[str, Any]) -> Optional[str]:
     types = document.get("type") or document.get("@type") or []
     types = [types] if isinstance(types, str) else types
     context = str(document.get("@context", ""))
-    if any(t in ("AchievementCredential", "OpenBadgeCredential") for t in types) or "openbadges" in context.lower():
-        return "open_badges"
     if "CFDocument" in document or "CFItems" in document:
         return "case"
     if "ctdlasn" in context or any(str(n.get("@type", "")).startswith("ceasn:") for n in document.get("@graph", []) if isinstance(n, dict)):

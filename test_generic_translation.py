@@ -18,29 +18,6 @@ pytestmark = pytest.mark.skipif(not os.environ.get("NEO4J_URL"), reason="NEO4J_U
 
 EXAMPLE = json.loads((Path(__file__).parent / "example_case.json").read_text(encoding="utf8"))
 
-OPEN_BADGE = {
-    "@context": ["https://www.w3.org/ns/credentials/v2", "https://purl.imsglobal.org/spec/ob/v3p0/context-3.0.3.json"],
-    "id": "https://example.org/credentials/3732",
-    "type": ["VerifiableCredential", "OpenBadgeCredential", "AchievementCredential"],
-    "name": "Data Literacy Badge",
-    "description": "Awarded for demonstrating data literacy.",
-    "validFrom": "2026-01-15T00:00:00Z",
-    "issuer": {"id": "https://example.org/issuers/565049", "type": ["Profile"], "name": "Example University"},
-    "credentialSubject": {
-        "id": "did:example:ebfeb1f712ebc6f1c276e12ec21",
-        "type": ["AchievementSubject"],
-        "achievement": {
-            "id": "https://example.org/achievements/data-literacy",
-            "type": ["Achievement"],
-            "name": "Data Literacy",
-            "description": "Reads, works with, analyzes and argues with data.",
-            "criteria": {"narrative": "Complete the data literacy course with a passing grade."},
-            "alignment": [{"type": ["Alignment"], "targetName": "Analyze data", "targetUrl": "https://example.org/skills/analyze-data",
-                           "targetCode": "DL.1", "targetFramework": "Example Skills Framework"}],
-        },
-    },
-}
-
 
 @pytest.fixture(scope="module")
 def client():
@@ -64,7 +41,7 @@ def _generic(client, document, source, target):
 def test_formats_and_pairs_come_from_the_graph(client):
     formats = client.get("/educore/formats").json()
     assert formats["available"], formats
-    assert set(formats["formats"]) == {"case", "ieee_scd", "asn_ctdl", "open_badges"}
+    assert set(formats["formats"]) == {"case", "ieee_scd", "asn_ctdl"}
     pairs = formats["mappedPropertiesByPair"]
     assert pairs["case"]["ieee_scd"] > 20 and pairs["case"]["asn_ctdl"] > 20 and pairs["ieee_scd"]["asn_ctdl"] > 5
 
@@ -116,15 +93,14 @@ def test_scd_to_ctdl_asn_never_touches_case(client):
     assert paths and all(p["sourceProperty"].startswith("scd:") and p["targetProperty"].split(":")[0] in ("ceasn", "asn", "skos") for p in paths)
 
 
-def test_open_badges_input_is_read_and_reported(client):
-    result = _generic(client, OPEN_BADGE, "auto", "case")
-    report = result["report"]
-    assert report["source"] == "open_badges"
-    classes = {o["sourceClass"] for o in report["objects"]}
-    assert {"openbadges:AchievementCredential", "openbadges:Achievement", "openbadges:Alignment"} <= classes
-    assert report["summary"]["fieldsMapped"] >= 1
-    unmapped = [f for o in report["objects"] for f in o["fields"] if f.get("status") in ("no hub path", "no hub path into the chosen class")]
-    assert unmapped  # what EDUcore cannot carry is reported, not dropped silently
+def test_fields_that_cannot_cross_are_reported_not_dropped(client):
+    document = json.loads(json.dumps(EXAMPLE))
+    document["CFItems"][0]["hierarchyCode"] = "1.1"  # not a CFItem field in CASE 1.1
+    report = _generic(client, document, "case", "ieee_scd")["report"]
+    statuses = {f["key"]: f["status"] for o in report["objects"] for f in o["fields"] if o["sourceId"] == EXAMPLE["CFItems"][0]["uri"]}
+    assert statuses["hierarchyCode"] == "not in the source standard"
+    assert statuses["fullStatement"] == "mapped"
+    assert any(s in ("no hub path", "no hub path into the chosen class", "below the minimum score") for s in statuses.values())
 
 
 def test_download_and_bad_formats(client):

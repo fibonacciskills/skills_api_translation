@@ -423,7 +423,6 @@
                             <option value="case">CASE 1.1</option>
                             <option value="ieee_scd">IEEE SCD</option>
                             <option value="asn_ctdl">ASN-CTDL</option>
-                            <option value="open_badges">Open Badges 3.0 (EDUcore generic)</option>
                         </select>
                     </div>
                     <div>
@@ -432,7 +431,6 @@
                             <option value="ieee_scd">IEEE SCD</option>
                             <option value="asn_ctdl">ASN-CTDL</option>
                             <option value="case">CASE 1.1</option>
-                            <option value="open_badges">Open Badges 3.0 (EDUcore generic)</option>
                         </select>
                     </div>
                     <div>
@@ -539,7 +537,7 @@
         let currentTargetFormat = 'ieee_scd';
         let currentSourceFormat = 'auto';
         let currentMapping = 'static';
-        const FORMAT_LABELS = { case: 'CASE 1.1', ieee_scd: 'IEEE SCD', asn_ctdl: 'ASN-CTDL', open_badges: 'Open Badges 3.0' };
+        const FORMAT_LABELS = { case: 'CASE 1.1', ieee_scd: 'IEEE SCD', asn_ctdl: 'ASN-CTDL' };
         const MAPPING_LABELS = { generic: 'EDUcore generic', 'educore-generic': 'EDUcore generic', educore: 'EDUcore', static: 'Static' };
 
         function getApiUrl() {
@@ -551,18 +549,6 @@
             }
             const params = new URLSearchParams({ source_format: currentSourceFormat, target_format: currentTargetFormat, mapping: currentMapping });
             return '/translate/convert?' + params.toString();
-        }
-
-        // Open Badges is only reachable through the generic translator.
-        function requireGenericFor(format) {
-            if (format === 'open_badges' && currentMapping !== 'generic') {
-                const select = document.getElementById('mappingSource');
-                if (!select.querySelector('option[value="generic"]').disabled) {
-                    select.value = 'generic';
-                    currentMapping = 'generic';
-                    setMappingBadge('switched to EDUcore generic for Open Badges', 'warn');
-                }
-            }
         }
 
         function escapeHtml(value) {
@@ -755,7 +741,6 @@
 
         document.getElementById('sourceFormat').addEventListener('change', (e) => {
             currentSourceFormat = e.target.value;
-            requireGenericFor(currentSourceFormat);
             updateInputTitle();
         });
 
@@ -774,7 +759,6 @@
         // Handle format selection change
         document.getElementById('targetFormat').addEventListener('change', (e) => {
             currentTargetFormat = e.target.value;
-            requireGenericFor(currentTargetFormat);
             renderReport(null);
             updateOutputTitle();
             // Clear output when format changes

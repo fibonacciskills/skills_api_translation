@@ -1079,7 +1079,7 @@ async def translate_educore(
     min_score: float = educore_translator.DEFAULT_MIN_SCORE,
 ):
     """
-    Generic translation through EDUcore: any registered format to any other (case, ieee_scd, asn_ctdl, open_badges),
+    Generic translation through EDUcore: any registered format to any other (case, ieee_scd, asn_ctdl),
     with no per-pair code. Each field follows source property -> hub card (CEDS or CTDL) <- target property.
 
     Returns {"document": <the translation>, "report": <for every field, its path or why it was not mapped>}.
@@ -1263,19 +1263,17 @@ def convert_document(document: Dict[str, Any], source_format: str = "auto", targ
 
 # Export: the file extension and media type each target format is saved as.
 # CASE is plain JSON (a CFPackage); IEEE SCD and ASN-CTDL are JSON-LD, with the format's profile on the media type.
-EXPORT_EXTENSIONS = {"case": "json", "ieee_scd": "jsonld", "asn_ctdl": "jsonld", "open_badges": "json"}
+EXPORT_EXTENSIONS = {"case": "json", "ieee_scd": "jsonld", "asn_ctdl": "jsonld"}
 
 
 def export_media_type(target_format: str) -> str:
-    return "application/json" if target_format in ("case", "open_badges") else get_content_type_header(target_format)
+    return "application/json" if target_format == "case" else get_content_type_header(target_format)
 
 
 def _document_title(result: Dict[str, Any]) -> Optional[str]:
     """The framework's title from a translated document: CFDocument.title, or the name on its JSON-LD framework node."""
     if isinstance(result.get("CFDocument"), dict):
         return result["CFDocument"].get("title")
-    if isinstance(result.get("name"), str):  # Open Badges: the credential's own name
-        return result["name"]
     for node in result.get("@graph", []):
         if isinstance(node, dict) and str(node.get("@type", "")).endswith("CompetencyFramework"):
             name = node.get("ceasn:name") or node.get("scd:name") or node.get("name")

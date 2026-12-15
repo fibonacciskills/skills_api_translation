@@ -5,7 +5,7 @@ and those mapping edges.
 
     # export from an EDUcore Neo4j (e.g. through an SSH tunnel to a DEMO_ graph)
     python educore/subgraph_sync.py export --url bolt://localhost:7688 --user neo4j --password ... \
-        --standards CASE,CTDLASN,SCD,OpenBadges --out educore_bundle.json
+        --standards CASE,CTDLASN,SCD --out educore_bundle.json
 
     # load a bundle into a Neo4j you control (MERGE on stableId; safe to re-run)
     python educore/subgraph_sync.py load --url bolt://localhost:7687 --user neo4j --password ... --bundle educore_bundle.json
@@ -117,7 +117,7 @@ def main(argv=None):
         p.add_argument("--url", required=True)
         p.add_argument("--user", default="neo4j")
         p.add_argument("--password", required=True)
-    sub.choices["export"].add_argument("--standards", default="CASE,CTDLASN,SCD,OpenBadges")
+    sub.choices["export"].add_argument("--standards", default="CASE,CTDLASN,SCD")
     sub.choices["export"].add_argument("--out", required=True)
     sub.choices["load"].add_argument("--bundle", required=True)
     args = parser.parse_args(argv)
