@@ -16,7 +16,10 @@ Translating a document:
      target's root can hold);
   3. map each fact to the best-scoring target property of that class, through a hub card;
   4. write the target's JSON or JSON-LD;
-  5. report every fact: its path (properties, card, predicates, confidences), or why it was not mapped.
+  5. report every fact: its path (properties, card, predicates, confidences), or why it was not mapped;
+  6. validate (the ODITE payload-translation use case, uc:odite-payload-translation): the input against the source
+     standard's required properties, the output against the target's, and that no required ("core") source value
+     was lost on the way. What a standard requires comes from the graph too (CASE isRequired, SCD cardinality).
 
 The only per-format code is FORMATS: which standard, JSON or JSON-LD, the root class and the id keys.
 """
@@ -38,8 +41,87 @@ FORMATS: Dict[str, Dict[str, Any]] = {
     },
 }
 
+
+
+class TranslationRequestError(ValueError):
+    """A request the translator cannot act on at all (ODITE step 2): the HTTP layer answers it with `status`."""
+
+    def __init__(self, message: str, status: int = 400, code: str = "invalid-request", **details):
+        super().__init__(message)
+        self.status, self.code, self.details = status, code, details
+
+
+# ---------- choosing the target from an Accept header (ODITE step 1) ----------
+# A client names the target standard either with a vendor media type, application/vnd.educore.<format>+json, or with
+# a profile parameter on any JSON media type: application/ld+json; profile="asn_ctdl". The profile may be the format
+# key, its label ("CASE 1.1") or the standard's graph name ("CTDLASN"). A bare JSON type names no standard.
+GENERIC_MEDIA_TYPES = {"*/*", "application/*", "application/json", "application/ld+json", "application/problem+json"}
+
+
+def _format_key(name: str) -> Optional[str]:
+    wanted = _normal(name)
+    for key, fmt in FORMATS.items():
+        if wanted in (_normal(key), _normal(fmt["label"]), _normal(fmt["standard"])):
+            return key
+    return None
+
+
+def target_from_accept(accept: Optional[str]) -> Optional[str]:
+    """The format an Accept header asks for, or None if it names none. Raises 406 if it names only unknown ones."""
+    if not accept or not accept.strip():
+        return None
+    unknown = []
+    ranges = []
+    for position, part in enumerate(accept.split(",")):
+        fields = [f.strip() for f in part.split(";")]
+        media = fields[0].lower()
+        params = {}
+        for field in fields[1:]:
+            if "=" in field:
+                name, value = field.split("=", 1)
+                params[name.strip().lower()] = value.strip().strip('"')
+        try:
+            quality = float(params.get("q", "1"))
+        except ValueError:
+            quality = 1.0
+        ranges.append((quality, position, media, params))
+    for quality, _, media, params in sorted(ranges, key=lambda r: (-r[0], r[1])):
+        if quality <= 0:
+            continue
+        named = params.get("profile")
+        vendor = re.match(r"^application/vnd\.educore\.([a-z0-9_.-]+)\+(?:ld\+)?json$", media)
+        if vendor:
+            named = vendor.group(1)
+        if named:
+            key = _format_key(named)
+            if key:
+                return key
+            unknown.append(named)
+        elif media not in GENERIC_MEDIA_TYPES:
+            unknown.append(media)
+    if unknown:
+        raise TranslationRequestError(
+            f"The Accept header asks for {', '.join(unknown)}, which this service cannot produce",
+            status=406, code="not-acceptable", accepted=media_types())
+    return None
+
+
+def media_types() -> Dict[str, List[str]]:
+    """For each format, the Accept values that select it."""
+    return {key: [f"application/vnd.educore.{key}+json",
+                  f'application/{"ld+json" if fmt["shape"] == "jsonld" else "json"}; profile="{key}"']
+            for key, fmt in FORMATS.items()}
+
+
+def content_type(target_key: str) -> str:
+    return "application/ld+json" if FORMATS[target_key]["shape"] == "jsonld" else "application/json"
+
+
 # How much a hop's predicate keeps of the meaning (SKOS mapping predicates).
-PREDICATE_STRENGTH = {"EXACT_MATCH": 1.0, "CLOSE_MATCH": 0.8, "NARROW_MATCH": 0.6, "BROAD_MATCH": 0.6, "RELATED_MATCH": 0.4}
+PREDICATE_STRENGTH = {"EXACT_MATCH": 1.0, "CLOSE_MATCH": 0.8, "NARROW_MATCH": 0.6, "BROAD_MATCH": 0.6, "RELATED_MATCH": 0.4,
+                      # a person's direct-copy rule (a :TranslatorRule, for a pair no hub card links); a fallback rule
+                      # applies only when nothing better writes that property
+                      "RULE": 1.0, "RULE_FALLBACK": 0.5}
 # Classes that only point at something else (CASE LinkURIDType, LinkGenURIDType): their value is the reference itself.
 LINK_PROPERTY_NAMES = {"title", "identifier", "uri", "targetType"}
 LANGUAGE_TAG = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{1,8})*$")
@@ -57,7 +139,7 @@ MATCH (c:ForgedNode {role:'DmeClass'})-[:HAS_PROPERTY]->(p:ForgedNode {role:'Dme
 WHERE c._source IN $standards
 OPTIONAL MATCH (p)-[:REFERENCES]->(t:ForgedNode {role:'DmeClass'})
 RETURN c.stableId AS classId, p.stableId AS id, p.name AS name, p.dataType AS dataType, p.termIri AS termIri,
-       collect(DISTINCT t.stableId) AS refs
+       p.isRequired AS isRequired, p.cardinality AS cardinality, collect(DISTINCT t.stableId) AS refs
 """
 MODEL_QUERY_PATHS = """
 MATCH (p:ForgedNode {role:'DmeProperty'})-[m1]->(h:HubReference)<-[m2]-(q:ForgedNode {role:'DmeProperty'})
@@ -69,15 +151,41 @@ RETURN p.stableId AS source, q.stableId AS target, q._source AS targetStandard,
        type(m2) AS hop2, m2.mappingSource AS hop2Source, coalesce(m2.mappingConfidence, 1.0) AS hop2Confidence
 """
 
+# Direct-copy rules (ODITE step 3: "transformation rules when applicable"): authored :TranslatorRule nodes, kept apart
+# from EDUcore's own mappings, for fields that have no hub card (e.g. CASE lastChangeDateTime <-> ceasn:dateModified).
+# A direct copy reads the same both ways, so each rule gives a path in each direction.
+MODEL_QUERY_RULES = """
+MATCH (t:TranslatorRule {kind:'direct'})-[:READS]->(p:ForgedNode {role:'DmeProperty'}),
+      (t)-[:WRITES]->(q:ForgedNode {role:'DmeProperty'})
+WHERE p._source IN $standards AND q._source IN $standards AND p._source <> q._source
+RETURN DISTINCT p.stableId AS a, p._source AS aStandard, q.stableId AS b, q._source AS bStandard,
+       t.ruleId AS rule, t.translator AS translator, coalesce(t.precedence, 'normal') AS precedence, t.note AS note
+"""
+
+
+def _rule_paths(rules) -> List[Dict[str, Any]]:
+    paths = []
+    for row in rules or []:
+        hop = "RULE_FALLBACK" if row["precedence"] == "fallback" else "RULE"
+        for source, target, target_standard in ((row["a"], row["b"], row["bStandard"]), (row["b"], row["a"], row["aStandard"])):
+            paths.append({"source": source, "target": target, "targetStandard": target_standard,
+                          "card": f"rule:{row['translator']}/{row['rule']}", "hub": "TranslatorRule", "cardName": row.get("note") or row["rule"],
+                          "cardDomain": None, "hop1": hop, "hop1Source": row["translator"], "hop1Confidence": 1.0,
+                          "hop2": "RULE", "hop2Source": row["translator"], "hop2Confidence": 1.0})
+    return paths
+
 
 class GraphModel:
     """The registered standards' classes, properties and hub paths, read once from the graph."""
 
-    def __init__(self, classes, properties, paths, url):
+    def __init__(self, classes, properties, paths, url, rules=None):
         self.url = url
         self.classes: Dict[str, Dict[str, Any]] = {}
         self.properties: Dict[str, Dict[str, Any]] = {}
         self.class_ids_by_standard: Dict[str, List[str]] = defaultdict(list)
+        # Properties each class requires, as the graph records it: CASE isRequired, SCD cardinality 1 or 1..*.
+        # CTDL-ASN (RDF, open world) records none.
+        self.required: Dict[str, set] = defaultdict(set)
         for row in classes:
             self.classes[row["id"]] = {**row, "props": {}, "propIds": set()}
             self.class_ids_by_standard[row["standard"]].append(row["id"])
@@ -91,8 +199,10 @@ class GraphModel:
             prop["refs"] = sorted(set(prop["refs"]) | set(row["refs"]))
             cls["props"][row["name"]] = row["id"]
             cls["propIds"].add(row["id"])
+            if row.get("isRequired") is True or str(row.get("cardinality") or "").startswith("1"):
+                self.required[row["classId"]].add(row["id"])
         self.paths: Dict[Tuple[str, str], List[Dict[str, Any]]] = defaultdict(list)
-        for row in paths:
+        for row in list(paths) + _rule_paths(rules):
             score = (PREDICATE_STRENGTH.get(row["hop1"], 0.3) * row["hop1Confidence"]
                      * PREDICATE_STRENGTH.get(row["hop2"], 0.3) * row["hop2Confidence"])
             self.paths[(row["source"], row["targetStandard"])].append({**row, "score": round(score, 4)})
@@ -169,10 +279,10 @@ def load_model(force: bool = False) -> Optional[GraphModel]:
             auth = (os.environ.get("NEO4J_USER", "neo4j"), os.environ.get("NEO4J_PASSWORD", ""))
             with GraphDatabase.driver(url, auth=auth) as driver:
                 rows = {}
-                for key, query in (("classes", MODEL_QUERY_CLASSES), ("properties", MODEL_QUERY_PROPERTIES), ("paths", MODEL_QUERY_PATHS)):
+                for key, query in (("classes", MODEL_QUERY_CLASSES), ("properties", MODEL_QUERY_PROPERTIES), ("paths", MODEL_QUERY_PATHS), ("rules", MODEL_QUERY_RULES)):
                     records, _, _ = driver.execute_query(query, standards=standards)
                     rows[key] = [r.data() for r in records]
-            model = GraphModel(rows["classes"], rows["properties"], rows["paths"], url)
+            model = GraphModel(rows["classes"], rows["properties"], rows["paths"], url, rows["rules"])
             missing = [s for s in standards if not model.class_ids_by_standard.get(s)]
             if missing:
                 logger.warning(f"Generic translator: no classes in the graph for {missing}")
@@ -356,12 +466,25 @@ def _path_report(path):
 
 def translate(model: GraphModel, document: Dict[str, Any], source_key: str, target_key: str,
               min_score: float = DEFAULT_MIN_SCORE) -> Dict[str, Any]:
+    if not isinstance(document, dict):
+        raise TranslationRequestError("The payload must be a JSON object", code="not-an-object")
+    if target_key not in FORMATS:
+        raise TranslationRequestError(f"Unknown target format '{target_key}'; use one of {list(FORMATS)}", code="unknown-target")
     if source_key == "auto":
-        source_key = detect_format(document) or ""
-    if source_key not in FORMATS or target_key not in FORMATS:
-        raise ValueError(f"formats must be among {list(FORMATS)} (source '{source_key}', target '{target_key}')")
+        detected = detect_format(document)
+        if not detected:
+            raise TranslationRequestError(f"Could not tell which standard the payload is in; give source_format, one of {list(FORMATS)}",
+                                          code="unknown-source")
+        source_key = detected
+    if source_key not in FORMATS:
+        raise TranslationRequestError(f"Unknown source format '{source_key}'; use one of {list(FORMATS)}", code="unknown-source")
     source, target = FORMATS[source_key], FORMATS[target_key]
+    _check_shape(model, source_key, document)
     objects = read(model, source_key, document)
+    if not objects:
+        raise TranslationRequestError(f"The payload holds no {source['label']} object: no node has a {source['label']} @type",
+                                      code="no-source-objects")
+    issues: List[Dict[str, Any]] = _validate_source(model, source_key, objects)
     placement = model.placement(target) if target["shape"] == "json" else None
     allowed = set(placement) if placement is not None else None
     source_id_keys = set(source.get("idKeys", ["@id", "id"]))
@@ -380,6 +503,8 @@ def translate(model: GraphModel, document: Dict[str, Any], source_key: str, targ
             entry["status"] = "no target class: none of this object's fields reaches the target through a hub card"
             for fact in obj.facts:
                 entry["fields"].append({"key": fact["key"], "sourceProperty": fact["propertyId"], "status": "skipped (object not mapped)"})
+            issues.append(_issue("error", "object-not-mapped", obj.path, obj.id,
+                                 f"No {target['label']} class receives this {model.classes[obj.class_id]['name']}; it is left out"))
             continue
         values: Dict[str, Any] = {}
         for fact in obj.facts:
@@ -390,6 +515,9 @@ def translate(model: GraphModel, document: Dict[str, Any], source_key: str, targ
                 continue
             if not fact["propertyId"]:
                 field["status"] = "not in the source standard"
+                issues.append(_issue("warning", "unknown-field", obj.path, obj.id,
+                                     f"'{fact['key']}' is not a {source['label']} property of {model.classes[obj.class_id]['name']}; it is left out",
+                                     key=fact["key"]))
                 continue
             all_options = model.paths.get((fact["propertyId"], target["standard"]), [])
             options = [p for p in all_options if p["score"] >= min_score]
@@ -402,6 +530,10 @@ def translate(model: GraphModel, document: Dict[str, Any], source_key: str, targ
                     field["status"] = "no hub path" if not options else "no hub path into the chosen class"
                     if options:
                         field["elsewhere"] = sorted({p["target"] for p in options})[:5]
+                if fact["propertyId"] in model.required.get(obj.class_id, ()) and not fact.get("nested"):
+                    issues.append(_issue("error", "core-data-lost", obj.path, obj.id,
+                                         f"'{fact['key']}' is required by {source['label']} but has no path into {target['label']} "
+                                         f"({field['status']}); its value would be lost", key=fact["key"], property=fact["propertyId"]))
                 continue
             best = in_class[0]
             field.update(status="mapped", path=_path_report(best), alternatives=len(in_class) - 1)
@@ -420,6 +552,11 @@ def translate(model: GraphModel, document: Dict[str, Any], source_key: str, targ
         translated.append({"id": obj.id, "classId": chosen, "values": values})
 
     output, write_notes = _write(model, target_key, translated, placement)
+    for note in write_notes:
+        issues.append(_issue("error", "object-not-written", "$", note.split(":")[0], note))
+    issues += _validate_target(model, target_key, translated, output)
+    errors = [i for i in issues if i["level"] == "error"]
+    warnings = [i for i in issues if i["level"] == "warning"]
     mapped = sum(1 for o in report_objects for f in o["fields"] if f.get("status") == "mapped")
     total = sum(1 for o in report_objects for f in o["fields"] if f.get("status") != "identity")
     containers = sum(1 for o in report_objects if str(o.get("status", "")).startswith("container"))
@@ -429,8 +566,73 @@ def translate(model: GraphModel, document: Dict[str, Any], source_key: str, targ
             "source": source_key, "target": target_key, "engine": "educore-generic", "graph": model.url, "minScore": min_score,
             "summary": {"objects": len(objects) - containers, "objectsMapped": len(translated), "fieldsMapped": mapped, "fieldsTotal": total},
             "notes": write_notes, "objects": report_objects,
+            "validation": {"valid": not errors, "errors": errors, "warnings": warnings,
+                           "checks": "input against the source's required properties; every required source value mapped; "
+                                     "output against the target's required properties (requirements as the EDUcore graph records them)"},
         },
     }
+
+
+# ======================================================================================================
+# 6. validate
+# ======================================================================================================
+def _issue(level: str, code: str, path: str, object_id: str, message: str, **extra) -> Dict[str, Any]:
+    return {"level": level, "code": code, "path": path, "objectId": object_id, "message": message, **extra}
+
+
+def _check_shape(model: GraphModel, source_key: str, document: Dict[str, Any]) -> None:
+    """A payload that is plainly not the declared standard is refused before anything is read."""
+    fmt = FORMATS[source_key]
+    if fmt["shape"] == "json":
+        known = [k for k in document if model.property_of(fmt["rootClass"], k)]
+        if not known:
+            root = model.classes[fmt["rootClass"]]["name"]
+            raise TranslationRequestError(
+                f"The payload is not a {fmt['label']} {root}: none of its keys ({', '.join(list(document)[:8]) or 'none'}) is a {root} property",
+                code="wrong-shape")
+    elif not isinstance(document.get("@graph"), list) and not (document.get("@type") or document.get("type")):
+        raise TranslationRequestError(f"A {fmt['label']} payload is JSON-LD: it needs an @graph list or a typed node", code="wrong-shape")
+
+
+def _satisfied_by_id(model: GraphModel, prop_id: str, object_id: str, id_keys) -> bool:
+    name = model.properties[prop_id]["name"]
+    return (name in id_keys or name in ("id", "@id")) and bool(object_id) and not str(object_id).startswith("_:")
+
+
+def _validate_source(model: GraphModel, source_key: str, objects: List[SourceObject]) -> List[Dict[str, Any]]:
+    fmt = FORMATS[source_key]
+    id_keys = set(fmt.get("idKeys", ["@id", "id"]))
+    issues = []
+    for obj in objects:
+        present = {f["propertyId"] for f in obj.facts if f["propertyId"]}
+        for prop_id in sorted(model.required.get(obj.class_id, ())):
+            if prop_id not in present and not _satisfied_by_id(model, prop_id, obj.id, id_keys):
+                name = model.properties[prop_id]["name"]
+                issues.append(_issue("error", "source-required-missing", obj.path, obj.id,
+                                     f"{fmt['label']} requires '{name}' on {model.classes[obj.class_id]['name']}; the payload has none",
+                                     key=name, property=prop_id))
+    return issues
+
+
+def _validate_target(model: GraphModel, target_key: str, translated: List[Dict[str, Any]], output: Dict[str, Any]) -> List[Dict[str, Any]]:
+    fmt = FORMATS[target_key]
+    id_keys = set(fmt.get("idKeys", ["@id", "id"]))
+    issues = []
+    for item in translated:
+        for prop_id in sorted(model.required.get(item["classId"], ())):
+            if prop_id not in item["values"] and not _satisfied_by_id(model, prop_id, item["id"], id_keys):
+                name = model.properties[prop_id]["name"]
+                issues.append(_issue("error", "target-required-missing", "$", item["id"],
+                                     f"{fmt['label']} requires '{name}' on {model.classes[item['classId']]['name']}; nothing in the source maps to it",
+                                     key=name, property=prop_id))
+    if fmt["shape"] == "json":
+        for prop_id in sorted(model.required.get(fmt["rootClass"], ())):
+            name = model.properties[prop_id]["name"]
+            if name not in output:
+                issues.append(_issue("error", "target-required-missing", "$", "(root)",
+                                     f"{fmt['label']} requires '{name}' on {model.classes[fmt['rootClass']]['name']}; the output has none",
+                                     key=name, property=prop_id))
+    return issues
 
 
 def _preview(value: Any) -> Any:
