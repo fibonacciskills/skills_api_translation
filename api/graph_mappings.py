@@ -7,15 +7,18 @@ The graph holds what educore/case_ctdlasn_mappings.cypher writes:
   * :TranslatorRule nodes for what a hub card cannot say: @id identity, fields with no CEDS
     card, and association types (with which end is the subject).
 
-Turned on by NEO4J_URL (e.g. bolt://localhost:7687) with NEO4J_USER and NEO4J_PASSWORD.
-Without NEO4J_URL, or if the graph cannot be read, current() returns None and the app keeps
-its built-in mapping.
+Turned on by NEO4J_URL (e.g. bolt://localhost:7687) with NEO4J_USER and NEO4J_PASSWORD. Without NEO4J_URL,
+or if the graph cannot be read, the same rows come from api/educore_snapshot.json (see educore_snapshot.py),
+which is how a host that cannot reach the graph, such as Vercel, still gets them. With neither, current()
+returns None and the app keeps its built-in mapping.
 """
 import logging
 import os
 import threading
 from contextvars import ContextVar
 from typing import Any, Dict, List, Optional
+
+import educore_snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -65,8 +68,10 @@ def _split_case_id(case_id: str):
 
 
 class GraphMapping:
-    def __init__(self, chains: List[Dict[str, Any]], rules: List[Dict[str, Any]], url: str):
+    def __init__(self, chains: List[Dict[str, Any]], rules: List[Dict[str, Any]], url: str, source: str = "neo4j", live_error: Optional[str] = None):
         self.url = url
+        self.source = source  # 'neo4j' (live graph) or 'snapshot' (api/educore_snapshot.json)
+        self.live_error = live_error
         self.chains = chains
         self.rules = rules
         # entity -> [(field, asnProperty, how)] ; one row per field and target, Pckg duplicates folded
@@ -137,8 +142,9 @@ class GraphMapping:
 
     def summary(self) -> Dict[str, Any]:
         return {
-            "source": "neo4j",
+            "source": self.source,
             "url": self.url,
+            **({"liveGraph": self.live_error} if self.live_error else {}),
             "chainCount": len(self.chains),
             "ruleCount": len(self.rules),
             "fields": self.fields,
@@ -152,29 +158,20 @@ _cached: Dict[str, Any] = {"loaded": False, "mapping": None, "error": None}
 
 
 def load(force: bool = False) -> Optional[GraphMapping]:
-    """Read the mappings from Neo4j once (or again with force=True)."""
+    """Read the mappings once (or again with force=True): from Neo4j, else from the snapshot."""
     with _lock:
         if _cached["loaded"] and not force:
             return _cached["mapping"]
         _cached.update(loaded=True, mapping=None, error=None)
-        url = os.environ.get("NEO4J_URL")
-        if not url:
-            _cached["error"] = "NEO4J_URL is not set; using the built-in mapping"
-            return None
         try:
-            from neo4j import GraphDatabase
-
-            auth = (os.environ.get("NEO4J_USER", "neo4j"), os.environ.get("NEO4J_PASSWORD", ""))
-            with GraphDatabase.driver(url, auth=auth) as driver:
-                records, _, _ = driver.execute_query(CHAIN_QUERY, src=TRANSLATOR_EDGE_SOURCE)
-                chains = [r.data() for r in records]
-                records, _, _ = driver.execute_query(RULE_QUERY)
-                rules = [r.data() for r in records]
+            rows, where, live_error = educore_snapshot.fetch(
+                "graphMappings", {"chains": CHAIN_QUERY, "rules": RULE_QUERY}, src=TRANSLATOR_EDGE_SOURCE)
+            chains, rules = rows["chains"], rows["rules"]
             if not chains:
-                raise RuntimeError(f"no '{TRANSLATOR_EDGE_SOURCE}' chains in the graph; run educore/case_ctdlasn_mappings.cypher first")
-            mapping = GraphMapping(chains, rules, url)
+                raise RuntimeError(f"no '{TRANSLATOR_EDGE_SOURCE}' chains in {where}; run educore/case_ctdlasn_mappings.cypher first")
+            mapping = GraphMapping(chains, rules, where, source="snapshot" if live_error else "neo4j", live_error=live_error)
             _cached["mapping"] = mapping
-            logger.info(f"Loaded {len(chains)} CASE->CEDS->CTDL-ASN chains and {len(rules)} rules from {url}")
+            logger.info(f"Loaded {len(chains)} CASE->CEDS->CTDL-ASN chains and {len(rules)} rules from {where}")
             return mapping
         except Exception as error:  # the app must still translate without the graph
             _cached["error"] = f"{type(error).__name__}: {error}"
