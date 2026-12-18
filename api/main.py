@@ -153,28 +153,50 @@ def translate_cf_document(cf_doc: CFDocument, target_format: str = "ieee_scd") -
         return translate_cf_document_scd(cf_doc, framework_id)
 
 
+# IEEE SCD (1484.20.3) property names as the EDUcore graph records them; see
+# mappings/case-to-ieee_scd.ceds-review.csv (the fact-check) and educore/case_scd_mappings.cypher.
+# SCD has no language property: its text values are rdf:langString, so CASE language becomes their @language tag.
+# CASE fields SCD has no property for (lastChangeDateTime, publisher, alternativeLabel, conceptKeywords,
+# educationLevel, sequenceNumber) are not written.
+
+def _scd_text(value: Any, language: Optional[str]) -> Any:
+    """A text value as rdf:langString: tagged with the CASE language when there is one."""
+    if language and isinstance(value, str):
+        return {"@value": value, "@language": language}
+    return value
+
+
+def _extra(model: BaseModel, name: str) -> Any:
+    """A CASE field the model keeps but does not list (statusStartDate, CFItemTypeURI, ...)."""
+    return (getattr(model, "model_extra", None) or {}).get(name)
+
+
+def _link_uri(value: Any) -> Optional[str]:
+    """The IRI of a CASE LinkURI ({title, identifier, uri}) or a plain IRI string."""
+    if isinstance(value, dict):
+        return value.get("uri")
+    return value if isinstance(value, str) and value else None
+
+
 def translate_cf_document_scd(cf_doc: CFDocument, framework_id: str) -> Dict[str, Any]:
     """Translate CFDocument to scd:CompetencyFramework."""
     result = {
         "@id": framework_id,
         "@type": "scd:CompetencyFramework"
     }
-    
+    lang = cf_doc.language
     if cf_doc.title:
-        result["scd:name"] = cf_doc.title
+        result["scd:name"] = _scd_text(cf_doc.title, lang)                    # CEDS P000694
     if cf_doc.description:
-        result["scd:description"] = cf_doc.description
-    if cf_doc.language:
-        result["scd:language"] = cf_doc.language
+        result["scd:description"] = _scd_text(cf_doc.description, lang)      # CEDS P000697
     if cf_doc.version:
-        result["scd:version"] = cf_doc.version
-    if cf_doc.lastChangeDateTime:
-        result["scd:dateModified"] = cf_doc.lastChangeDateTime
-    if cf_doc.publisher:
-        result["scd:publisher"] = cf_doc.publisher
+        result["scd:version"] = cf_doc.version                               # CEDS P000695
     if cf_doc.officialSourceURL:
-        result["scd:url"] = cf_doc.officialSourceURL
-    
+        result["scd:authoritativeSource"] = cf_doc.officialSourceURL         # CEDS P001907
+    if _extra(cf_doc, "statusStartDate"):
+        result["scd:startDate"] = _extra(cf_doc, "statusStartDate")          # CEDS P000700
+    if _extra(cf_doc, "statusEndDate"):
+        result["scd:endDate"] = _extra(cf_doc, "statusEndDate")              # CEDS P000701
     return result
 
 
@@ -235,26 +257,26 @@ def translate_cf_item_scd(cf_item: CFItem, item_id: str) -> Dict[str, Any]:
         "@id": item_id,
         "@type": "scd:CompetencyDefinition"
     }
-    
+    lang = cf_item.language
     if cf_item.fullStatement:
-        result["scd:statement"] = cf_item.fullStatement
+        result["scd:competencyStatement"] = _scd_text(cf_item.fullStatement, lang)  # CEDS P000690; SCD requires it
     if cf_item.abbreviatedStatement:
-        result["scd:abbreviatedStatement"] = cf_item.abbreviatedStatement
-    if cf_item.alternativeLabel:
-        result["scd:alternativeLabel"] = cf_item.alternativeLabel
-    if cf_item.conceptKeywords:
-        result["scd:conceptKeyword"] = cf_item.conceptKeywords
-    if cf_item.hierarchyCode:
-        result["scd:hierarchyCode"] = cf_item.hierarchyCode
-    if cf_item.humanCodingScheme:
-        result["scd:humanCodingScheme"] = cf_item.humanCodingScheme
+        result["scd:name"] = _scd_text(cf_item.abbreviatedStatement, lang)          # CEDS P001409
+    code = cf_item.humanCodingScheme or cf_item.hierarchyCode  # hierarchyCode: fallback, not a CASE 1.1 CFItem field
+    if code:
+        result["scd:referenceCode"] = code                                          # CEDS P000692
     if cf_item.CFItemType:
-        result["scd:competencyCategory"] = cf_item.CFItemType
-    if cf_item.language:
-        result["scd:language"] = cf_item.language
-    if cf_item.educationLevel:
-        result["scd:educationLevel"] = cf_item.educationLevel
-    
+        result["scd:typeLabel"] = _scd_text(cf_item.CFItemType, lang)               # CEDS P000691
+    type_uri = _link_uri(_extra(cf_item, "CFItemTypeURI"))
+    if type_uri:
+        result["scd:type"] = {"@id": type_uri}                                       # CEDS P001757; a skos:Concept
+    if _extra(cf_item, "statusStartDate"):
+        result["scd:startDate"] = _extra(cf_item, "statusStartDate")                # CEDS P001512
+    if _extra(cf_item, "statusEndDate"):
+        result["scd:endDate"] = _extra(cf_item, "statusEndDate")                    # CEDS P001511
+    framework_uri = _link_uri(_extra(cf_item, "CFDocumentURI"))
+    if framework_uri:
+        result["scd:hasCompetencyFramework"] = {"@id": framework_uri}               # CEDS P600303
     return result
 
 
@@ -332,16 +354,14 @@ def translate_cf_association_scd(cf_assoc: CFAssociation, base_iri: Optional[str
     result = {
         "@id": assoc_id,
         "@type": "scd:ResourceAssociation",
-        "scd:relationType": scd_type,
-        "scd:sourceNode": {"@id": origin_id},
-        "scd:targetNode": {"@id": dest_id}
+        "scd:associationType": scd_type,          # CEDS P000869; SCD wants a skos:Concept, this is the type's name
+        "scd:source": {"@id": origin_id},         # CEDS P001406
+        "scd:destination": {"@id": dest_id}       # CEDS P001404
     }
-    
-    if cf_assoc.sequenceNumber is not None:
-        result["scd:sequenceNumber"] = cf_assoc.sequenceNumber
-    if cf_assoc.lastChangeDateTime:
-        result["scd:dateModified"] = cf_assoc.lastChangeDateTime
-    
+    framework_uri = _link_uri(cf_assoc.CFDocumentURI)
+    if framework_uri:
+        result["scd:hasCompetencyFramework"] = {"@id": framework_uri}
+
     return result
 
 
@@ -465,10 +485,10 @@ async def get_field_mapping():
             },
             {
                 "case_1_1_field": "language",
-                "ieee_scd_field": "scd:language",
+                "ieee_scd_field": None,
                 "asn_ctdl_field": "ceasn:inLanguage",
                 "mapped": True,
-                "notes": "IEEE SCD: language; ASN-CTDL: inLanguage"
+                "notes": "IEEE SCD: no language property; the language becomes the @language tag of the text values; ASN-CTDL: inLanguage"
             },
             {
                 "case_1_1_field": "version",
@@ -479,24 +499,24 @@ async def get_field_mapping():
             },
             {
                 "case_1_1_field": "lastChangeDateTime",
-                "ieee_scd_field": "scd:dateModified",
+                "ieee_scd_field": None,
                 "asn_ctdl_field": "ceasn:dateModified",
                 "mapped": True,
-                "notes": "Direct mapping (same in both formats)"
+                "notes": "IEEE SCD: no modified-date property; not written; ASN-CTDL: direct mapping (same in both formats)"
             },
             {
                 "case_1_1_field": "publisher",
-                "ieee_scd_field": "scd:publisher",
+                "ieee_scd_field": None,
                 "asn_ctdl_field": "ceasn:publisher",
                 "mapped": True,
-                "notes": "Direct mapping (object preserved as-is, same in both)"
+                "notes": "IEEE SCD: no publisher property; not written (ownedBy is an owner, not a publisher); ASN-CTDL: direct mapping (object preserved as-is, same in both)"
             },
             {
                 "case_1_1_field": "officialSourceURL",
-                "ieee_scd_field": "scd:url",
+                "ieee_scd_field": "scd:authoritativeSource",
                 "asn_ctdl_field": "ceasn:source",
                 "mapped": True,
-                "notes": "IEEE SCD: url; ASN-CTDL: source"
+                "notes": "IEEE SCD: authoritativeSource (CEDS P001907); ASN-CTDL: source"
             },
             {
                 "case_1_1_field": "adoptionStatus",
@@ -556,66 +576,66 @@ async def get_field_mapping():
             },
             {
                 "case_1_1_field": "fullStatement",
-                "ieee_scd_field": "scd:statement",
+                "ieee_scd_field": "scd:competencyStatement",
                 "asn_ctdl_field": "ceasn:competencyText",
                 "mapped": True,
-                "notes": "IEEE SCD: statement; ASN-CTDL: competencyText"
+                "notes": "IEEE SCD: competencyStatement, required (CEDS P000690); ASN-CTDL: competencyText"
             },
             {
                 "case_1_1_field": "abbreviatedStatement",
-                "ieee_scd_field": "scd:abbreviatedStatement",
+                "ieee_scd_field": "scd:name",
                 "asn_ctdl_field": "ceasn:competencyLabel",
                 "mapped": True,
-                "notes": "IEEE SCD: abbreviatedStatement; ASN-CTDL: competencyLabel"
+                "notes": "IEEE SCD: name (CEDS P001409); ASN-CTDL: competencyLabel"
             },
             {
                 "case_1_1_field": "alternativeLabel",
-                "ieee_scd_field": "scd:alternativeLabel",
+                "ieee_scd_field": None,
                 "asn_ctdl_field": "skos:altLabel",
                 "mapped": True,
-                "notes": "IEEE SCD: alternativeLabel; ASN-CTDL: skos:altLabel"
+                "notes": "IEEE SCD: no alternative-label property; not written; ASN-CTDL: skos:altLabel"
             },
             {
                 "case_1_1_field": "conceptKeywords",
-                "ieee_scd_field": "scd:conceptKeyword",
+                "ieee_scd_field": None,
                 "asn_ctdl_field": "ceasn:conceptKeyword",
                 "mapped": True,
-                "notes": "Direct mapping (same in both formats, array)"
+                "notes": "IEEE SCD: no keyword property; not written; ASN-CTDL: direct mapping (same in both formats, array)"
             },
             {
                 "case_1_1_field": "hierarchyCode",
-                "ieee_scd_field": "scd:hierarchyCode",
+                "ieee_scd_field": "scd:referenceCode",
                 "asn_ctdl_field": "ceasn:codedNotation",
                 "mapped": True,
-                "notes": "IEEE SCD: hierarchyCode; ASN-CTDL: codedNotation"
+                "notes": "IEEE SCD: referenceCode, only when humanCodingScheme is absent; ASN-CTDL: codedNotation"
             },
             {
                 "case_1_1_field": "humanCodingScheme",
-                "ieee_scd_field": "scd:humanCodingScheme",
+                "ieee_scd_field": "scd:referenceCode",
                 "asn_ctdl_field": "ceasn:codedNotation",
                 "mapped": True,
-                "notes": "IEEE SCD: humanCodingScheme; ASN-CTDL: codedNotation (or altCodedNotation)"
+                "notes": "IEEE SCD: referenceCode (CEDS P000692); ASN-CTDL: codedNotation (or altCodedNotation)"
             },
             {
                 "case_1_1_field": "CFItemType",
-                "ieee_scd_field": "scd:competencyCategory",
+                "ieee_scd_field": "scd:typeLabel",
                 "asn_ctdl_field": "ceasn:competencyCategory",
                 "mapped": True,
-                "notes": "Direct mapping (same in both formats)"
+                "notes": "IEEE SCD: typeLabel (CEDS P000691); ASN-CTDL: direct mapping (same in both formats)"
             },
             {
                 "case_1_1_field": "language",
-                "ieee_scd_field": "scd:language",
+                "ieee_scd_field": None,
                 "asn_ctdl_field": "ceasn:inLanguage",
                 "mapped": True,
-                "notes": "IEEE SCD: language; ASN-CTDL: inLanguage"
+                "notes": "IEEE SCD: no language property; the language becomes the @language tag of the text values; ASN-CTDL: inLanguage"
             },
             {
                 "case_1_1_field": "educationLevel",
-                "ieee_scd_field": "scd:educationLevel",
+                "ieee_scd_field": None,
                 "asn_ctdl_field": "ceasn:educationLevelType",
                 "mapped": True,
-                "notes": "IEEE SCD: educationLevel; ASN-CTDL: educationLevelType (expects skos:Concept)"
+                "notes": "IEEE SCD: no education-level property; not written; ASN-CTDL: educationLevelType (expects skos:Concept)"
             },
             {
                 "case_1_1_field": "conceptKeywordsUri",
@@ -647,59 +667,59 @@ async def get_field_mapping():
             },
             {
                 "case_1_1_field": "associationType (isChildOf)",
-                "ieee_scd_field": "scd:relationType = hasPart",
+                "ieee_scd_field": "scd:associationType = hasPart",
                 "asn_ctdl_field": "ceasn:isChildOf (property on Competency)",
                 "mapped": True,
-                "notes": "IEEE SCD: hasPart (separate ResourceAssociation); ASN-CTDL: isChildOf (direct property)"
+                "notes": "IEEE SCD: associationType = hasPart (separate ResourceAssociation); ASN-CTDL: isChildOf (direct property)"
             },
             {
                 "case_1_1_field": "associationType (precedes)",
-                "ieee_scd_field": "scd:relationType = precedes",
+                "ieee_scd_field": "scd:associationType = precedes",
                 "asn_ctdl_field": "ceasn:prerequisiteAlignment",
                 "mapped": True,
-                "notes": "IEEE SCD: precedes; ASN-CTDL: prerequisiteAlignment"
+                "notes": "IEEE SCD: associationType = precedes; ASN-CTDL: prerequisiteAlignment"
             },
             {
                 "case_1_1_field": "associationType (hasSkillLevel)",
-                "ieee_scd_field": "scd:relationType = competencyLevel",
+                "ieee_scd_field": "scd:associationType = competencyLevel",
                 "asn_ctdl_field": "asn:hasProgressionLevel",
                 "mapped": True,
-                "notes": "IEEE SCD: competencyLevel; ASN-CTDL: hasProgressionLevel (references progression model)"
+                "notes": "IEEE SCD: associationType = competencyLevel; ASN-CTDL: hasProgressionLevel (references progression model)"
             },
             {
                 "case_1_1_field": "associationType (other)",
-                "ieee_scd_field": "scd:relationType",
+                "ieee_scd_field": "scd:associationType",
                 "asn_ctdl_field": "Various alignment properties (alignTo, alignFrom, etc.)",
                 "mapped": True,
-                "notes": "IEEE SCD: Unmapped types pass through; ASN-CTDL: Various alignment properties available"
+                "notes": "IEEE SCD: associationType; unmapped types pass through; ASN-CTDL: Various alignment properties available"
             },
             {
                 "case_1_1_field": "originNodeURI",
-                "ieee_scd_field": "scd:sourceNode.@id",
+                "ieee_scd_field": "scd:source.@id",
                 "asn_ctdl_field": "Property on origin Competency",
                 "mapped": True,
-                "notes": "IEEE SCD: sourceNode in ResourceAssociation; ASN-CTDL: Direct property on Competency"
+                "notes": "IEEE SCD: source in ResourceAssociation (CEDS P001406); ASN-CTDL: Direct property on Competency"
             },
             {
                 "case_1_1_field": "destinationNodeURI",
-                "ieee_scd_field": "scd:targetNode.@id",
+                "ieee_scd_field": "scd:destination.@id",
                 "asn_ctdl_field": "Value of property on origin Competency",
                 "mapped": True,
-                "notes": "IEEE SCD: targetNode in ResourceAssociation; ASN-CTDL: Value of relationship property"
+                "notes": "IEEE SCD: destination in ResourceAssociation (CEDS P001404); ASN-CTDL: Value of relationship property"
             },
             {
                 "case_1_1_field": "sequenceNumber",
-                "ieee_scd_field": "scd:sequenceNumber",
+                "ieee_scd_field": None,
                 "asn_ctdl_field": "ceasn:listID",
                 "mapped": True,
-                "notes": "IEEE SCD: sequenceNumber; ASN-CTDL: listID (alphanumeric position)"
+                "notes": "IEEE SCD: no sequence property; not written; ASN-CTDL: listID (alphanumeric position)"
             },
             {
                 "case_1_1_field": "lastChangeDateTime",
-                "ieee_scd_field": "scd:dateModified",
+                "ieee_scd_field": None,
                 "asn_ctdl_field": "ceasn:dateModified",
                 "mapped": True,
-                "notes": "Direct mapping (same in both formats)"
+                "notes": "IEEE SCD: no modified-date property; not written; ASN-CTDL: direct mapping (same in both formats)"
             },
             {
                 "case_1_1_field": "CFDocumentURI",
@@ -1374,8 +1394,8 @@ def _document_title(result: Dict[str, Any]) -> Optional[str]:
     for node in result.get("@graph", []):
         if isinstance(node, dict) and str(node.get("@type", "")).endswith("CompetencyFramework"):
             name = node.get("ceasn:name") or node.get("scd:name") or node.get("name")
-            if isinstance(name, dict):  # a language map, e.g. {"en-US": "..."}
-                name = next(iter(name.values()), None)
+            if isinstance(name, dict):  # a tagged string {"@value", "@language"}, or a language map {"en-US": "..."}
+                name = name["@value"] if "@value" in name else next(iter(name.values()), None)
             return name if isinstance(name, str) else None
     return None
 

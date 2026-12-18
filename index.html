@@ -710,6 +710,7 @@
             if (!title && output && Array.isArray(output['@graph'])) {
                 const framework = output['@graph'].find(n => String(n['@type'] || '').endsWith('CompetencyFramework'));
                 title = framework && (framework['ceasn:name'] || framework['scd:name']);
+                if (title && typeof title === 'object') title = title['@value'] || Object.values(title)[0];  // tagged string or language map
             }
             const slug = String(title || 'translation').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'translation';
             return `${slug}.${EXPORT_EXTENSIONS[targetFormat] || 'json'}`;
