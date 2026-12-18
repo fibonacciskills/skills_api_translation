@@ -261,27 +261,18 @@ _cache: Dict[str, Any] = {"model": None, "error": None, "loaded": False}
 
 
 def load_model(force: bool = False) -> Optional[GraphModel]:
-    import graph_mappings  # same connection settings (NEO4J_URL, NEO4J_USER, NEO4J_PASSWORD)
-    import os
+    import educore_snapshot  # same connection settings (NEO4J_URL, NEO4J_USER, NEO4J_PASSWORD), else the snapshot
 
     with _lock:
         if _cache["loaded"] and not force:
             return _cache["model"]
         _cache.update(loaded=True, model=None, error=None)
-        url = os.environ.get("NEO4J_URL")
-        if not url:
-            _cache["error"] = "NEO4J_URL is not set"
-            return None
         try:
-            from neo4j import GraphDatabase
-
             standards = [fmt["standard"] for fmt in FORMATS.values()]
-            auth = (os.environ.get("NEO4J_USER", "neo4j"), os.environ.get("NEO4J_PASSWORD", ""))
-            with GraphDatabase.driver(url, auth=auth) as driver:
-                rows = {}
-                for key, query in (("classes", MODEL_QUERY_CLASSES), ("properties", MODEL_QUERY_PROPERTIES), ("paths", MODEL_QUERY_PATHS), ("rules", MODEL_QUERY_RULES)):
-                    records, _, _ = driver.execute_query(query, standards=standards)
-                    rows[key] = [r.data() for r in records]
+            rows, url, live_error = educore_snapshot.fetch(
+                "educoreModel",
+                {"classes": MODEL_QUERY_CLASSES, "properties": MODEL_QUERY_PROPERTIES, "paths": MODEL_QUERY_PATHS, "rules": MODEL_QUERY_RULES},
+                standards=standards)
             model = GraphModel(rows["classes"], rows["properties"], rows["paths"], url, rows["rules"])
             missing = [s for s in standards if not model.class_ids_by_standard.get(s)]
             if missing:

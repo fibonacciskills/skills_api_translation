@@ -2,9 +2,11 @@
 CASE -> CEDS -> CTDL-ASN translation driven by a Neo4j graph (api/graph_mappings.py).
 
 Needs a graph that holds the CASE and CTDL-ASN forged nodes, the CEDS hub cards, and the edges and rules that
-educore/case_ctdlasn_mappings.cypher writes. Skipped unless NEO4J_URL is set, e.g.:
+educore/case_ctdlasn_mappings.cypher writes: the live graph when NEO4J_URL is set, e.g.:
 
     NEO4J_URL=bolt://localhost:7687 NEO4J_USER=neo4j NEO4J_PASSWORD=... python -m pytest test_graph_translation.py -v
+
+Without NEO4J_URL it reads api/educore_snapshot.json (educore/export_snapshot.py), as the Vercel deployment does.
 """
 import copy
 import json
@@ -16,7 +18,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent / "api"))
 
-pytestmark = pytest.mark.skipif(not os.environ.get("NEO4J_URL"), reason="NEO4J_URL is not set: no graph to read mappings from")
+pytestmark = pytest.mark.skipif(not (os.environ.get("NEO4J_URL") or (Path(__file__).parent / "api" / "educore_snapshot.json").is_file()), reason="no graph (NEO4J_URL) and no api/educore_snapshot.json to read mappings from")
 
 
 @pytest.fixture(scope="module")
@@ -76,7 +78,7 @@ def _translate(client, doc):
 
 def test_mappings_come_from_the_graph(client):
     status = client.get("/graph-mapping").json()
-    assert status["source"] == "neo4j", status
+    assert status["source"] == ("neo4j" if os.environ.get("NEO4J_URL") else "snapshot"), status
     assert status["chainCount"] >= 50  # 51 chains: every CASE row and its Pckg twin, less CFPckgItemDType/CFDocumentURI
     assert {"isChildOf", "precedes", "hasSkillLevel"} <= set(status["associations"])
     for chain in status["chains"]:

@@ -46,6 +46,30 @@ The service will be available at `http://localhost:8000`
   - `POST /translate/upload-file` (File upload endpoint, accepts .json file)
 - Field mapping: `GET /field-mapping` (JSON endpoint with 3-way comparison)
 
+## EDUcore graph and the snapshot (Vercel)
+
+The EDUcore mapping (CASE → CEDS → CTDL-ASN) and the generic translator (`/v1/translate`) read their rules from the EDUcore Neo4j graph. They get them from one of these, in order:
+
+1. **The live graph**, when `NEO4J_URL`, `NEO4J_USER` and `NEO4J_PASSWORD` are set.
+2. **`api/educore_snapshot.json`**, when `NEO4J_URL` is not set or the graph cannot be reached. This file holds the same rows, exported from the graph.
+3. **The built-in mapping**, when neither is available. In that case `/v1/translate` answers 409.
+
+`GET /graph-mapping` reports which one is in use: `"source": "neo4j"` or `"snapshot"`, and `url` names the graph or the snapshot's export date.
+
+**On Vercel, leave `NEO4J_URL` unset.** The EDUcore Neo4j accepts connections only from its own server, so a deployment can't reach it. The app reads the snapshot instead, which is deployed with the code (`includeFiles` in `vercel.json`). `EDUCORE_SNAPSHOT` can point at another file, or be set to `off`.
+
+**Refresh the snapshot** after the graph is rebuilt or the mappings change:
+1. Open a tunnel to the main graph. Today that is the `GOLD_261217` container, whose bolt port is 7736 on the server: `ssh -L 7687:127.0.0.1:7736 -N educore`.
+2. If the graph was rebuilt, re-run `educore/case_ctdlasn_mappings.cypher` on it first. A rebuild drops those edges.
+3. Export, then commit `api/educore_snapshot.json` and redeploy:
+
+```powershell
+$env:NEO4J_URL="bolt://localhost:7687"; $env:NEO4J_USER="neo4j"; $env:NEO4J_PASSWORD="<password>"
+python educore/export_snapshot.py --graph GOLD_261217
+```
+
+The export runs the app's own queries, so the snapshot holds exactly what a live read would. The tests run against whichever source is available: `python -m pytest` with `NEO4J_URL` set tests the live graph, and without it tests the snapshot.
+
 ## Web UI
 
 A simple web interface is available for interactive translation:
