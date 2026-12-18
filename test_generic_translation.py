@@ -14,7 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent / "api"))
 
-pytestmark = pytest.mark.skipif(not os.environ.get("NEO4J_URL"), reason="NEO4J_URL is not set: no graph to translate through")
+pytestmark = pytest.mark.skipif(not (os.environ.get("NEO4J_URL") or (Path(__file__).parent / "api" / "educore_snapshot.json").is_file()), reason="no graph (NEO4J_URL) and no api/educore_snapshot.json to translate through")
 
 EXAMPLE = json.loads((Path(__file__).parent / "example_case.json").read_text(encoding="utf8"))
 

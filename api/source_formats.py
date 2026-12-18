@@ -195,6 +195,24 @@ def _uri(iri: str) -> Optional[str]:
 SCD = ("scd", "")
 
 
+def _first(node: Dict[str, Any], names, prefixes=SCD) -> Any:
+    """The first of several property names the node has: SCD's own name first, then names older exports used."""
+    for name in names:
+        value = _get(node, name, prefixes)
+        if value is not None:
+            return value
+    return None
+
+
+def _language_tag(*values: Any) -> Optional[str]:
+    """The @language of the first tagged rdf:langString among the values (SCD has no language property)."""
+    for value in values:
+        for v in value if isinstance(value, list) else [value]:
+            if isinstance(v, dict) and v.get("@language"):
+                return v["@language"]
+    return None
+
+
 def scd_to_case(doc: Dict[str, Any]) -> Dict[str, Any]:
     nodes = _graph(doc)
     frameworks = [n for n in nodes if any(t.endswith("CompetencyFramework") for t in _types(n))]
@@ -209,11 +227,13 @@ def scd_to_case(doc: Dict[str, Any]) -> Dict[str, Any]:
     _set(cf_doc, "uri", _uri(fw_iri))
     _set(cf_doc, "title", _text(_get(fw, "name", SCD)))
     _set(cf_doc, "description", _text(_get(fw, "description", SCD)))
-    _set(cf_doc, "language", _text(_get(fw, "language", SCD)))
+    _set(cf_doc, "language", _text(_get(fw, "language", SCD)) or _language_tag(_get(fw, "name", SCD), _get(fw, "description", SCD)))
     _set(cf_doc, "version", _text(_get(fw, "version", SCD)))
     _set(cf_doc, "lastChangeDateTime", _text(_get(fw, "dateModified", SCD)))
     _set(cf_doc, "publisher", _publisher(_get(fw, "publisher", SCD)))
-    _set(cf_doc, "officialSourceURL", _text(_get(fw, "url", SCD)))
+    _set(cf_doc, "officialSourceURL", _text(_first(fw, ("authoritativeSource", "url"))))
+    _set(cf_doc, "statusStartDate", _text(_get(fw, "startDate", SCD)))
+    _set(cf_doc, "statusEndDate", _text(_get(fw, "endDate", SCD)))
 
     ident_by_iri: Dict[str, str] = {}
     items = []
@@ -222,24 +242,31 @@ def scd_to_case(doc: Dict[str, Any]) -> Dict[str, Any]:
         item: Dict[str, Any] = {"identifier": _identifier_from(iri, _get(n, "identifier", SCD))}
         ident_by_iri[iri] = item["identifier"]
         _set(item, "uri", _uri(iri))
-        _set(item, "fullStatement", _text(_get(n, "statement", SCD)))
-        _set(item, "abbreviatedStatement", _text(_get(n, "abbreviatedStatement", SCD)))
+        statement = _first(n, ("competencyStatement", "statement"))
+        name = _first(n, ("name", "abbreviatedStatement"))
+        _set(item, "fullStatement", _text(statement))
+        _set(item, "abbreviatedStatement", _text(name))
         _set(item, "alternativeLabel", _texts(_get(n, "alternativeLabel", SCD)))
         _set(item, "conceptKeywords", _texts(_get(n, "conceptKeyword", SCD)))
         _set(item, "hierarchyCode", _text(_get(n, "hierarchyCode", SCD)))
-        _set(item, "humanCodingScheme", _text(_get(n, "humanCodingScheme", SCD)))
-        _set(item, "CFItemType", _text(_get(n, "competencyCategory", SCD)))
-        _set(item, "language", _text(_get(n, "language", SCD)))
+        _set(item, "humanCodingScheme", _text(_first(n, ("referenceCode", "humanCodingScheme"))))
+        _set(item, "CFItemType", _text(_first(n, ("typeLabel", "competencyCategory"))))
+        type_iri = _refs(_get(n, "type", SCD))
+        if type_iri:
+            item["CFItemTypeURI"] = {"identifier": _identifier_from(type_iri[0]), "uri": type_iri[0], "title": item.get("CFItemType", "")}
+        _set(item, "statusStartDate", _text(_get(n, "startDate", SCD)))
+        _set(item, "statusEndDate", _text(_get(n, "endDate", SCD)))
+        _set(item, "language", _text(_get(n, "language", SCD)) or _language_tag(statement, name))
         _set(item, "educationLevel", _texts(_get(n, "educationLevel", SCD)))
         items.append(item)
 
     associations = []
     for i, a in enumerate(assocs, 1):
-        src = _refs(_get(a, "sourceNode", SCD))
-        dst = _refs(_get(a, "targetNode", SCD))
+        src = _refs(_first(a, ("source", "sourceNode")))
+        dst = _refs(_first(a, ("destination", "targetNode")))
         if not src or not dst:
             continue
-        rel = _text(_get(a, "relationType", SCD)) or "isRelatedTo"
+        rel = _text(_first(a, ("associationType", "relationType"))) or "isRelatedTo"
         iri = a.get("@id", "")
         assoc: Dict[str, Any] = {
             "identifier": _identifier_from(iri) if iri else f"assoc-{i:03d}",

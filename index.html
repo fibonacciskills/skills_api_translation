@@ -639,36 +639,44 @@
         }
 
         async function loadMappingStatus() {
+            // The EDUcore options stay selectable even when no graph is connected: the server then reads
+            // api/educore_snapshot.json, and if it has neither it answers with an error that says so.
             const select = document.getElementById('mappingSource');
             const educoreOption = select.querySelector('option[value="educore"]');
+            const genericOption = select.querySelector('option[value="generic"]');
+            const where = (source) => source === 'snapshot' ? 'snapshot' : 'live graph';
+            let preferred = 'static';
             try {
                 const status = await (await fetch('/graph-mapping')).json();
+                educoreOption.disabled = false;
                 if (status.available) {
-                    educoreOption.disabled = false;
-                    educoreOption.textContent = `EDUcore (${status.chainCount} CASE → CEDS → CTDL-ASN chains)`;
-                    select.value = 'educore';
-                    setMappingBadge('graph connected', 'ok');
+                    educoreOption.textContent = `EDUcore (${status.chainCount} CASE → CEDS → CTDL-ASN chains, ${where(status.source)})`;
+                    preferred = 'educore';
+                    setMappingBadge(status.source === 'snapshot' ? 'EDUcore snapshot' : 'graph connected', 'ok');
+                    select.title = status.url || '';
                 } else {
-                    educoreOption.disabled = true;
-                    educoreOption.textContent = 'EDUcore (not available)';
-                    select.value = 'static';
+                    educoreOption.textContent = 'EDUcore (no graph or snapshot found)';
                     select.title = status.reason || '';
                     setMappingBadge('EDUcore graph not connected', 'warn');
                 }
             } catch (e) {
-                educoreOption.disabled = true;
-                select.value = 'static';
+                educoreOption.disabled = false;
                 setMappingBadge('mapping status unknown', 'warn');
             }
-            const genericOption = select.querySelector('option[value="generic"]');
             try {
                 const formats = await (await fetch('/educore/formats')).json();
-                genericOption.disabled = !formats.available;
-                genericOption.textContent = formats.available ? 'EDUcore generic (any pair, through hub cards)' : 'EDUcore generic (not available)';
-                if (formats.available) select.value = 'generic';
+                genericOption.disabled = false;
+                if (formats.available) {
+                    const fromSnapshot = String(formats.url || '').startsWith('snapshot');
+                    genericOption.textContent = `EDUcore generic (any pair, through hub cards, ${fromSnapshot ? 'snapshot' : 'live graph'})`;
+                    preferred = 'generic';
+                } else {
+                    genericOption.textContent = 'EDUcore generic (no graph or snapshot found)';
+                }
             } catch (e) {
-                genericOption.disabled = true;
+                genericOption.disabled = false;
             }
+            select.value = preferred;
             currentMapping = select.value;
             showMinScore();
         }
@@ -702,6 +710,7 @@
             if (!title && output && Array.isArray(output['@graph'])) {
                 const framework = output['@graph'].find(n => String(n['@type'] || '').endsWith('CompetencyFramework'));
                 title = framework && (framework['ceasn:name'] || framework['scd:name']);
+                if (title && typeof title === 'object') title = title['@value'] || Object.values(title)[0];  // tagged string or language map
             }
             const slug = String(title || 'translation').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'translation';
             return `${slug}.${EXPORT_EXTENSIONS[targetFormat] || 'json'}`;

@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent / "api"))
 
 import educore_translator  # noqa: E402
 
-needs_graph = pytest.mark.skipif(not os.environ.get("NEO4J_URL"), reason="NEO4J_URL is not set: no graph to translate through")
+needs_graph = pytest.mark.skipif(not (os.environ.get("NEO4J_URL") or (Path(__file__).parent / "api" / "educore_snapshot.json").is_file()), reason="no graph (NEO4J_URL) and no api/educore_snapshot.json to translate through")
 
 # The use case's main path: a CTDL-ASN competency object, translated to CASE.
 ASN_FRAMEWORK = {

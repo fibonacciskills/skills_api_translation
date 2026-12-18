@@ -41,10 +41,10 @@ FIELD_MAPPING_DATA = {
         },
         {
             "case_1_1_field": "language",
-            "ieee_scd_field": "scd:language",
+            "ieee_scd_field": None,
             "asn_ctdl_field": "ceasn:inLanguage",
             "mapped": True,
-            "notes": "IEEE SCD: language; ASN-CTDL: inLanguage"
+            "notes": "IEEE SCD: no language property; the language becomes the @language tag of the text values; ASN-CTDL: inLanguage"
         },
         {
             "case_1_1_field": "version",
@@ -55,24 +55,24 @@ FIELD_MAPPING_DATA = {
         },
         {
             "case_1_1_field": "lastChangeDateTime",
-            "ieee_scd_field": "scd:dateModified",
+            "ieee_scd_field": None,
             "asn_ctdl_field": "ceasn:dateModified",
             "mapped": True,
-            "notes": "Direct mapping (same in both formats)"
+            "notes": "IEEE SCD: no modified-date property; not written; ASN-CTDL: direct mapping (same in both formats)"
         },
         {
             "case_1_1_field": "publisher",
-            "ieee_scd_field": "scd:publisher",
+            "ieee_scd_field": None,
             "asn_ctdl_field": "ceasn:publisher",
             "mapped": True,
-            "notes": "Direct mapping (object preserved as-is, same in both)"
+            "notes": "IEEE SCD: no publisher property; not written (ownedBy is an owner, not a publisher); ASN-CTDL: direct mapping (object preserved as-is, same in both)"
         },
         {
             "case_1_1_field": "officialSourceURL",
-            "ieee_scd_field": "scd:url",
+            "ieee_scd_field": "scd:authoritativeSource",
             "asn_ctdl_field": "ceasn:source",
             "mapped": True,
-            "notes": "IEEE SCD: url; ASN-CTDL: source"
+            "notes": "IEEE SCD: authoritativeSource (CEDS P001907); ASN-CTDL: source"
         },
         {
             "case_1_1_field": "adoptionStatus",
@@ -134,66 +134,66 @@ FIELD_MAPPING_DATA = {
         },
         {
             "case_1_1_field": "fullStatement",
-            "ieee_scd_field": "scd:statement",
+            "ieee_scd_field": "scd:competencyStatement",
             "asn_ctdl_field": "ceasn:competencyText",
             "mapped": True,
-            "notes": "IEEE SCD: statement; ASN-CTDL: competencyText"
+            "notes": "IEEE SCD: competencyStatement, required (CEDS P000690); ASN-CTDL: competencyText"
         },
         {
             "case_1_1_field": "abbreviatedStatement",
-            "ieee_scd_field": "scd:abbreviatedStatement",
+            "ieee_scd_field": "scd:name",
             "asn_ctdl_field": "ceasn:competencyLabel",
             "mapped": True,
-            "notes": "IEEE SCD: abbreviatedStatement; ASN-CTDL: competencyLabel"
+            "notes": "IEEE SCD: name (CEDS P001409); ASN-CTDL: competencyLabel"
         },
         {
             "case_1_1_field": "alternativeLabel",
-            "ieee_scd_field": "scd:alternativeLabel",
+            "ieee_scd_field": None,
             "asn_ctdl_field": "skos:altLabel",
             "mapped": True,
-            "notes": "IEEE SCD: alternativeLabel; ASN-CTDL: skos:altLabel"
+            "notes": "IEEE SCD: no alternative-label property; not written; ASN-CTDL: skos:altLabel"
         },
         {
             "case_1_1_field": "conceptKeywords",
-            "ieee_scd_field": "scd:conceptKeyword",
+            "ieee_scd_field": None,
             "asn_ctdl_field": "ceasn:conceptKeyword",
             "mapped": True,
-            "notes": "Direct mapping (same in both formats, array)"
+            "notes": "IEEE SCD: no keyword property; not written; ASN-CTDL: direct mapping (same in both formats, array)"
         },
         {
             "case_1_1_field": "hierarchyCode",
-            "ieee_scd_field": "scd:hierarchyCode",
+            "ieee_scd_field": "scd:referenceCode",
             "asn_ctdl_field": "ceasn:codedNotation",
             "mapped": True,
-            "notes": "IEEE SCD: hierarchyCode; ASN-CTDL: codedNotation"
+            "notes": "IEEE SCD: referenceCode, only when humanCodingScheme is absent; ASN-CTDL: codedNotation"
         },
         {
             "case_1_1_field": "humanCodingScheme",
-            "ieee_scd_field": "scd:humanCodingScheme",
+            "ieee_scd_field": "scd:referenceCode",
             "asn_ctdl_field": "ceasn:codedNotation",
             "mapped": True,
-            "notes": "IEEE SCD: humanCodingScheme; ASN-CTDL: codedNotation (or altCodedNotation)"
+            "notes": "IEEE SCD: referenceCode (CEDS P000692); ASN-CTDL: codedNotation (or altCodedNotation)"
         },
         {
             "case_1_1_field": "CFItemType",
-            "ieee_scd_field": "scd:competencyCategory",
+            "ieee_scd_field": "scd:typeLabel",
             "asn_ctdl_field": "ceasn:competencyCategory",
             "mapped": True,
-            "notes": "Direct mapping (same in both formats)"
+            "notes": "IEEE SCD: typeLabel (CEDS P000691); ASN-CTDL: direct mapping (same in both formats)"
         },
         {
             "case_1_1_field": "language",
-            "ieee_scd_field": "scd:language",
+            "ieee_scd_field": None,
             "asn_ctdl_field": "ceasn:inLanguage",
             "mapped": True,
-            "notes": "IEEE SCD: language; ASN-CTDL: inLanguage"
+            "notes": "IEEE SCD: no language property; the language becomes the @language tag of the text values; ASN-CTDL: inLanguage"
         },
         {
             "case_1_1_field": "educationLevel",
-            "ieee_scd_field": "scd:educationLevel",
+            "ieee_scd_field": None,
             "asn_ctdl_field": "ceasn:educationLevelType",
             "mapped": True,
-            "notes": "IEEE SCD: educationLevel; ASN-CTDL: educationLevelType (expects skos:Concept)"
+            "notes": "IEEE SCD: no education-level property; not written; ASN-CTDL: educationLevelType (expects skos:Concept)"
         },
         {
             "case_1_1_field": "conceptKeywordsUri",
@@ -227,59 +227,59 @@ FIELD_MAPPING_DATA = {
         },
         {
             "case_1_1_field": "associationType (isChildOf)",
-            "ieee_scd_field": "scd:relationType = hasPart",
+            "ieee_scd_field": "scd:associationType = hasPart",
             "asn_ctdl_field": "ceasn:isChildOf (property on Competency)",
             "mapped": True,
-            "notes": "IEEE SCD: hasPart (separate ResourceAssociation); ASN-CTDL: isChildOf (direct property)"
+            "notes": "IEEE SCD: associationType = hasPart (separate ResourceAssociation); ASN-CTDL: isChildOf (direct property)"
         },
         {
             "case_1_1_field": "associationType (precedes)",
-            "ieee_scd_field": "scd:relationType = precedes",
+            "ieee_scd_field": "scd:associationType = precedes",
             "asn_ctdl_field": "ceasn:prerequisiteAlignment",
             "mapped": True,
-            "notes": "IEEE SCD: precedes; ASN-CTDL: prerequisiteAlignment"
+            "notes": "IEEE SCD: associationType = precedes; ASN-CTDL: prerequisiteAlignment"
         },
         {
             "case_1_1_field": "associationType (hasSkillLevel)",
-            "ieee_scd_field": "scd:relationType = competencyLevel",
+            "ieee_scd_field": "scd:associationType = competencyLevel",
             "asn_ctdl_field": "asn:hasProgressionLevel",
             "mapped": True,
-            "notes": "IEEE SCD: competencyLevel; ASN-CTDL: hasProgressionLevel (references progression model)"
+            "notes": "IEEE SCD: associationType = competencyLevel; ASN-CTDL: hasProgressionLevel (references progression model)"
         },
         {
             "case_1_1_field": "associationType (other)",
-            "ieee_scd_field": "scd:relationType",
+            "ieee_scd_field": "scd:associationType",
             "asn_ctdl_field": "Various alignment properties (alignTo, alignFrom, etc.)",
             "mapped": True,
-            "notes": "IEEE SCD: Unmapped types pass through; ASN-CTDL: Various alignment properties available"
+            "notes": "IEEE SCD: associationType; unmapped types pass through; ASN-CTDL: Various alignment properties available"
         },
         {
             "case_1_1_field": "originNodeURI",
-            "ieee_scd_field": "scd:sourceNode.@id",
+            "ieee_scd_field": "scd:source.@id",
             "asn_ctdl_field": "Property on origin Competency",
             "mapped": True,
-            "notes": "IEEE SCD: sourceNode in ResourceAssociation; ASN-CTDL: Direct property on Competency"
+            "notes": "IEEE SCD: source in ResourceAssociation (CEDS P001406); ASN-CTDL: Direct property on Competency"
         },
         {
             "case_1_1_field": "destinationNodeURI",
-            "ieee_scd_field": "scd:targetNode.@id",
+            "ieee_scd_field": "scd:destination.@id",
             "asn_ctdl_field": "Value of property on origin Competency",
             "mapped": True,
-            "notes": "IEEE SCD: targetNode in ResourceAssociation; ASN-CTDL: Value of relationship property"
+            "notes": "IEEE SCD: destination in ResourceAssociation (CEDS P001404); ASN-CTDL: Value of relationship property"
         },
         {
             "case_1_1_field": "sequenceNumber",
-            "ieee_scd_field": "scd:sequenceNumber",
+            "ieee_scd_field": None,
             "asn_ctdl_field": "ceasn:listID",
             "mapped": True,
-            "notes": "IEEE SCD: sequenceNumber; ASN-CTDL: listID (alphanumeric position)"
+            "notes": "IEEE SCD: no sequence property; not written; ASN-CTDL: listID (alphanumeric position)"
         },
         {
             "case_1_1_field": "lastChangeDateTime",
-            "ieee_scd_field": "scd:dateModified",
+            "ieee_scd_field": None,
             "asn_ctdl_field": "ceasn:dateModified",
             "mapped": True,
-            "notes": "Direct mapping (same in both formats)"
+            "notes": "IEEE SCD: no modified-date property; not written; ASN-CTDL: direct mapping (same in both formats)"
         },
         {
             "case_1_1_field": "CFDocumentURI",
