@@ -444,6 +444,9 @@
                         <span id="minScoreWrap" style="margin-left: 8px; font-size: 13px;" title="EDUcore generic: paths scoring lower are reported, not used. Score = each hop's predicate strength (exact 1, close 0.8, narrow/broad 0.6) x its confidence, over both hops.">
                             <label for="minScore" style="font-weight: 600;">Min score</label>
                             <input id="minScore" type="number" min="0" max="1" step="0.05" value="0.3" style="width: 64px; padding: 6px; border: 1px solid #dee2e6; border-radius: 4px;">
+                            <label for="strictMode" style="font-weight: 600; margin-left: 8px;" title="ODITE use case: refuse to return a translation that is missing a required value or loses one (HTTP 422 with the list of problems)">
+                                <input id="strictMode" type="checkbox"> Strict (ODITE)
+                            </label>
                         </span>
                     </div>
                     <div>
@@ -544,7 +547,8 @@
             if (currentMapping === 'generic') {
                 // Generic: any pair, every field through an EDUcore hub card; the response carries a report.
                 const params = new URLSearchParams({ source_format: currentSourceFormat, target_format: currentTargetFormat,
-                                                     min_score: document.getElementById('minScore').value || '0.3' });
+                                                     min_score: document.getElementById('minScore').value || '0.3',
+                                                     strict: document.getElementById('strictMode').checked ? 'true' : 'false' });
                 return '/translate/educore?' + params.toString();
             }
             const params = new URLSearchParams({ source_format: currentSourceFormat, target_format: currentTargetFormat, mapping: currentMapping });
@@ -562,13 +566,28 @@
             document.getElementById('minScoreWrap').style.display = currentMapping === 'generic' ? 'inline' : 'none';
         }
 
+        // The ODITE checks: input and output against the standards' required properties, and no required value lost.
+        function renderValidation(validation) {
+            if (!validation) return '';
+            const list = (items, color) => items.map(i => `<li style="color:${color};"><code>${escapeHtml(i.code)}</code> ${escapeHtml(i.message)} <span style="color:#6c757d;">(${escapeHtml(i.objectId)})</span></li>`).join('');
+            const errors = validation.errors || [], warnings = validation.warnings || [];
+            const head = errors.length
+                ? `<strong style="color:#721c24;">Not valid: ${errors.length} error(s)</strong>`
+                : `<strong style="color:#155724;">Valid</strong>`;
+            return `<div style="margin-bottom:10px; padding:8px 10px; border:1px solid ${errors.length ? '#f5c6cb' : '#c3e6cb'}; border-radius:4px;">
+                ${head}${warnings.length ? ` · ${warnings.length} warning(s)` : ''}
+                <span style="color:#6c757d;"> · required properties as the EDUcore graph records them</span>
+                ${errors.length || warnings.length ? `<ul style="margin:6px 0 0 18px; padding:0;">${list(errors, '#721c24')}${list(warnings, '#856404')}</ul>` : ''}
+            </div>`;
+        }
+
         function renderReport(report) {
             const section = document.getElementById('reportSection');
             if (!report) { section.style.display = 'none'; return; }
             const sum = report.summary || {};
             document.getElementById('reportSummary').textContent =
                 `${sum.fieldsMapped} of ${sum.fieldsTotal} fields mapped · ${sum.objectsMapped} of ${sum.objects} objects · ${FORMAT_LABELS[report.source] || report.source} → ${FORMAT_LABELS[report.target] || report.target} · min score ${report.minScore} · graph ${report.graph}`;
-            const parts = [];
+            const parts = [renderValidation(report.validation)];
             (report.notes || []).forEach(n => parts.push(`<div style="color:#856404; margin-bottom:6px;">${escapeHtml(n)}</div>`));
             for (const obj of report.objects || []) {
                 if (String(obj.status || '').startsWith('container')) continue;
@@ -1070,7 +1089,14 @@
                     updateStatus(response.status, `Success (${response.status})`);
                     updateProgressStep(3, 'completed');
                 } else {
-                    // Handle error response from API
+                    // Handle error response from API (a strict translation that fails validation lists its problems)
+                    if (responseData && responseData.code === 'invalid-translation') {
+                        renderReport({ summary: responseData.summary, source: responseData.source, target: responseData.target,
+                                       minScore: document.getElementById('minScore').value, graph: 'EDUcore',
+                                       validation: { errors: responseData.errors, warnings: responseData.warnings }, objects: [] });
+                    } else {
+                        renderReport(null);
+                    }
                     const errorDetail = responseData.detail || responseData.message || JSON.stringify(responseData);
                     const errorMsg = `API Error (${response.status}):\n\n${errorDetail}`;
                     updateOutput(formatJSON(responseData), true);

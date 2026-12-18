@@ -1,46 +1,91 @@
-Entity Type,CASE 1.1 Field,IEEE SCD Field,ASN-CTDL Field,Mapped,Notes
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,identifier,@id,ceasn:identifier (@id),Yes,Used to generate @id IRI (same in both formats)
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,uri,@id,@id,Yes,Used as @id IRI if provided (same in both formats)
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,title,scd:name,ceasn:name,Yes,"Direct mapping (same concept, different namespace)"
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,description,scd:description,ceasn:description,Yes,Direct mapping (same in both formats)
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,language,scd:language,ceasn:inLanguage,Yes,IEEE SCD: language; ASN-CTDL: inLanguage
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,version,scd:version,,Yes,IEEE SCD: version; ASN-CTDL: No direct equivalent
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,lastChangeDateTime,scd:dateModified,ceasn:dateModified,Yes,Direct mapping (same in both formats)
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,publisher,scd:publisher,ceasn:publisher,Yes,"Direct mapping (object preserved as-is, same in both)"
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,officialSourceURL,scd:url,ceasn:source,Yes,IEEE SCD: url; ASN-CTDL: source
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,adoptionStatus,,ceasn:publicationStatusType,No,IEEE SCD: No equivalent; ASN-CTDL: publicationStatusType
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,educationLevel,,ceasn:educationLevelType,No,IEEE SCD: No equivalent at framework level; ASN-CTDL: educationLevelType
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,subject,,ceasn:localSubject,No,IEEE SCD: No equivalent; ASN-CTDL: localSubject
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,rights,,ceasn:rights,No,IEEE SCD: No equivalent; ASN-CTDL: rights
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,license,,ceasn:license,No,IEEE SCD: No equivalent; ASN-CTDL: license
-CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,notes,,ceasn:comment,No,IEEE SCD: No equivalent; ASN-CTDL: comment
-CFItem → scd:CompetencyDefinition / ceasn:Competency,identifier,@id,,Yes,Used to generate @id IRI
-CFItem → scd:CompetencyDefinition / ceasn:Competency,uri,@id,,Yes,Used as @id IRI if provided
-CFItem → scd:CompetencyDefinition / ceasn:Competency,fullStatement,scd:statement,ceasn:competencyText,Yes,IEEE SCD: statement; ASN-CTDL: competencyText
-CFItem → scd:CompetencyDefinition / ceasn:Competency,abbreviatedStatement,scd:abbreviatedStatement,ceasn:competencyLabel,Yes,IEEE SCD: abbreviatedStatement; ASN-CTDL: competencyLabel
-CFItem → scd:CompetencyDefinition / ceasn:Competency,alternativeLabel,scd:alternativeLabel,skos:altLabel,Yes,IEEE SCD: alternativeLabel; ASN-CTDL: skos:altLabel
-CFItem → scd:CompetencyDefinition / ceasn:Competency,conceptKeywords,scd:conceptKeyword,ceasn:conceptKeyword,Yes,"Direct mapping (same in both formats, array)"
-CFItem → scd:CompetencyDefinition / ceasn:Competency,hierarchyCode,scd:hierarchyCode,ceasn:codedNotation,Yes,IEEE SCD: hierarchyCode; ASN-CTDL: codedNotation
-CFItem → scd:CompetencyDefinition / ceasn:Competency,humanCodingScheme,scd:humanCodingScheme,ceasn:codedNotation,Yes,IEEE SCD: humanCodingScheme; ASN-CTDL: codedNotation (or altCodedNotation)
-CFItem → scd:CompetencyDefinition / ceasn:Competency,CFItemType,scd:competencyCategory,ceasn:competencyCategory,Yes,Direct mapping (same in both formats)
-CFItem → scd:CompetencyDefinition / ceasn:Competency,language,scd:language,ceasn:inLanguage,Yes,IEEE SCD: language; ASN-CTDL: inLanguage
-CFItem → scd:CompetencyDefinition / ceasn:Competency,educationLevel,scd:educationLevel,ceasn:educationLevelType,Yes,IEEE SCD: educationLevel; ASN-CTDL: educationLevelType (expects skos:Concept)
-CFItem → scd:CompetencyDefinition / ceasn:Competency,conceptKeywordsUri,,ceasn:conceptTerm,No,IEEE SCD: No equivalent; ASN-CTDL: conceptTerm (skos:Concept)
-CFItem → scd:CompetencyDefinition / ceasn:Competency,notes,,ceasn:comment,No,IEEE SCD: No equivalent; ASN-CTDL: comment
-CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,identifier,@id,,Yes,Used to generate @id IRI
-CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,uri,@id,,Yes,Used as @id IRI if provided
-CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,associationType (isChildOf),scd:relationType = hasPart,ceasn:isChildOf (property on Competency),Yes,IEEE SCD: hasPart (separate ResourceAssociation); ASN-CTDL: isChildOf (direct property)
-CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,associationType (precedes),scd:relationType = precedes,ceasn:prerequisiteAlignment,Yes,IEEE SCD: precedes; ASN-CTDL: prerequisiteAlignment
-CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,associationType (hasSkillLevel),scd:relationType = competencyLevel,asn:hasProgressionLevel,Yes,IEEE SCD: competencyLevel; ASN-CTDL: hasProgressionLevel (references progression model)
-CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,associationType (other),scd:relationType,"Various alignment properties (alignTo, alignFrom, etc.)",Yes,IEEE SCD: Unmapped types pass through; ASN-CTDL: Various alignment properties available
-CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,originNodeURI,scd:sourceNode.@id,Property on origin Competency,Yes,IEEE SCD: sourceNode in ResourceAssociation; ASN-CTDL: Direct property on Competency
-CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,destinationNodeURI,scd:targetNode.@id,Value of property on origin Competency,Yes,IEEE SCD: targetNode in ResourceAssociation; ASN-CTDL: Value of relationship property
-CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,sequenceNumber,scd:sequenceNumber,ceasn:listID,Yes,IEEE SCD: sequenceNumber; ASN-CTDL: listID (alphanumeric position)
-CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,lastChangeDateTime,scd:dateModified,ceasn:dateModified,Yes,Direct mapping (same in both formats)
-CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,CFDocumentURI,,ceasn:isPartOf,No,IEEE SCD: No equivalent; ASN-CTDL: isPartOf (framework reference)
-Format-Specific Fields (Added by Translator),,@type,@type,No,"Both formats add @type: SCD (scd:CompetencyFramework, scd:CompetencyDefinition, scd:ResourceAssociation); ASN (ceasn:CompetencyFramework, ceasn:Competency)"
-Format-Specific Fields (Added by Translator),,@context,@context,No,Both formats add @context: SCD uses scd namespace; ASN uses ceasn and skos namespaces
-Format-Specific Fields (Added by Translator),,@graph,@graph,No,Both formats use @graph to contain all translated entities
-Format-Specific Fields (Added by Translator),,scd:ResourceAssociation,,No,IEEE SCD: Separate association objects; ASN-CTDL: Relationships are direct properties on Competency
-Format-Specific Fields (Added by Translator),,,ceasn:hasChild,No,"ASN-CTDL only: Inverse of isChildOf, indicates child competencies"
-Format-Specific Fields (Added by Translator),,,ceasn:alignTo / ceasn:alignFrom,No,ASN-CTDL only: Alignment properties for equivalency assertions
+Entity Type,CASE 1.1 Field,IEEE SCD Field,ASN-CTDL Field,Mapped,Notes,EDUcore → IEEE SCD,EDUcore SCD via,EDUcore SCD score,EDUcore → CTDL-ASN,EDUcore CTDL-ASN via,EDUcore CTDL-ASN score,CASE required,Static SCD field in SCD draft,Static vs EDUcore
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,identifier,@id,ceasn:identifier (@id),Yes,Used to generate @id IRI (same in both formats),,,,ceasn:identifier,TranslatorRule doc-identifier,1.00,Yes,,same
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,uri,@id,@id,Yes,Used as @id IRI if provided (same in both formats),scd:id,CEDS P000693 Competency Framework Identifier URI,0.40,,,,Yes,,same
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,title,scd:name,ceasn:name,Yes,"Direct mapping (same concept, different namespace)",scd:name,CEDS P000694 Competency Framework Title,0.90,ceasn:name,CEDS P000694 Competency Framework Title,1.00,Yes,Yes,same
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,description,scd:description,ceasn:description,Yes,Direct mapping (same in both formats),scd:description,CEDS P000697 Competency Framework Description,0.90,ceasn:description,CEDS P000697 Competency Framework Description,1.00,No,Yes,same
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,language,scd:language,ceasn:inLanguage,Yes,IEEE SCD: language; ASN-CTDL: inLanguage,,,,ceasn:inLanguage,CEDS P000880 Has Competency Framework Language,1.00,No,No,SCD static only
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,version,scd:version,,Yes,IEEE SCD: version; ASN-CTDL: No direct equivalent,,,,,,,No,Yes,SCD static only
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,lastChangeDateTime,scd:dateModified,ceasn:dateModified,Yes,Direct mapping (same in both formats),,,,ceasn:dateModified,TranslatorRule doc-modified,1.00,Yes,No,SCD static only
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,publisher,scd:publisher,ceasn:publisher,Yes,"Direct mapping (object preserved as-is, same in both)",,,,ceasn:publisher,CEDS P000884 Competency Framework Publisher,1.00,No,No,SCD static only
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,officialSourceURL,scd:url,ceasn:source,Yes,IEEE SCD: url; ASN-CTDL: source,scd:authoritativeSource,CEDS P001907 Competency Framework Source URL,0.90,ceasn:source,CEDS P001907 Competency Framework Source URL,1.00,No,No,SCD differs
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,adoptionStatus,,ceasn:publicationStatusType,No,IEEE SCD: No equivalent; ASN-CTDL: publicationStatusType,,,,ceasn:publicationStatusType,CEDS P000698 Has Competency Framework Publication Status,0.64,No,,same
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,educationLevel,,ceasn:educationLevelType,No,IEEE SCD: No equivalent at framework level; ASN-CTDL: educationLevelType,,,,,,,,,CTDL-ASN static only
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,subject,,ceasn:localSubject,No,IEEE SCD: No equivalent; ASN-CTDL: localSubject,,,,ceasn:localSubject,CEDS P000702 Competency Framework Subject,0.64,No,,same
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,rights,,ceasn:rights,No,IEEE SCD: No equivalent; ASN-CTDL: rights,,,,,,,,,CTDL-ASN static only
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,license,,ceasn:license,No,IEEE SCD: No equivalent; ASN-CTDL: license,,,,,,,,,CTDL-ASN static only
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,notes,,ceasn:comment,No,IEEE SCD: No equivalent; ASN-CTDL: comment,,,,ceasn:comment,TranslatorRule doc-notes,1.00,No,,same
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,CFPackageURI,,,No,Not in the static translator's table.,,,,,,,Yes,,
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,caseVersion,,,No,Not in the static translator's table.,,,,,,,No,,
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,creator,,,No,Not in the static translator's table.,,,,ceasn:creator,CEDS P000696 Competency Framework Creator,0.64,Yes,,CTDL-ASN EDUcore only
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,frameworkType,,,No,Not in the static translator's table.,,,,,,,No,,
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,licenseURI,,,No,Not in the static translator's table.,,,,ceasn:license,CEDS P000882 Competency Framework License,0.64,No,,CTDL-ASN EDUcore only
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,statusEndDate,,,No,Not in the static translator's table.,scd:endDate,CEDS P000701 Competency Framework Valid End Date,0.72,ceasn:dateValidUntil,CEDS P000701 Competency Framework Valid End Date,1.00,No,,SCD EDUcore only; CTDL-ASN EDUcore only
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,statusStartDate,,,No,Not in the static translator's table.,scd:startDate,CEDS P000700 Competency Framework Valid Start Date,0.72,ceasn:dateValidFrom,CEDS P000700 Competency Framework Valid Start Date,1.00,No,,SCD EDUcore only; CTDL-ASN EDUcore only
+CFDocument → scd:CompetencyFramework / ceasn:CompetencyFramework,subjectURI,,,No,Not in the static translator's table.,,,,,,,No,,
+CFItem → scd:CompetencyDefinition / ceasn:Competency,identifier,@id,,Yes,Used to generate @id IRI,,,,ceasn:identifier,TranslatorRule item-identifier,1.00,Yes,,CTDL-ASN EDUcore only
+CFItem → scd:CompetencyDefinition / ceasn:Competency,uri,@id,,Yes,Used as @id IRI if provided,scd:id,CEDS P000693 Competency Framework Identifier URI,0.40,,,,Yes,,same
+CFItem → scd:CompetencyDefinition / ceasn:Competency,fullStatement,scd:statement,ceasn:competencyText,Yes,IEEE SCD: statement; ASN-CTDL: competencyText,scd:description,CEDS P000690 Competency Definition Statement,0.56,ceasn:competencyText,CEDS P000690 Competency Definition Statement,1.00,Yes,No,SCD differs
+CFItem → scd:CompetencyDefinition / ceasn:Competency,abbreviatedStatement,scd:abbreviatedStatement,ceasn:competencyLabel,Yes,IEEE SCD: abbreviatedStatement; ASN-CTDL: competencyLabel,scd:name,CEDS P001409 Competency Definition Short Name,0.90,ceasn:competencyLabel,CEDS P001409 Competency Definition Short Name,1.00,No,No,SCD differs
+CFItem → scd:CompetencyDefinition / ceasn:Competency,alternativeLabel,scd:alternativeLabel,skos:altLabel,Yes,IEEE SCD: alternativeLabel; ASN-CTDL: skos:altLabel,scd:name,CEDS P001409 Competency Definition Short Name,0.50,skos:altLabel,TranslatorRule item-altlabel,1.00,No,No,SCD differs
+CFItem → scd:CompetencyDefinition / ceasn:Competency,conceptKeywords,scd:conceptKeyword,ceasn:conceptKeyword,Yes,"Direct mapping (same in both formats, array)",,,,ceasn:conceptKeyword,CEDS P000887 Competency Definition Concept Keyword,1.00,No,No,SCD static only
+CFItem → scd:CompetencyDefinition / ceasn:Competency,hierarchyCode,scd:hierarchyCode,ceasn:codedNotation,Yes,IEEE SCD: hierarchyCode; ASN-CTDL: codedNotation,,,,,,,,No,SCD static only; CTDL-ASN static only
+CFItem → scd:CompetencyDefinition / ceasn:Competency,humanCodingScheme,scd:humanCodingScheme,ceasn:codedNotation,Yes,IEEE SCD: humanCodingScheme; ASN-CTDL: codedNotation (or altCodedNotation),scd:referenceCode,CEDS P000692 Competency Definition Code,0.72,ceasn:codedNotation,CEDS P000692 Competency Definition Code,1.00,No,No,SCD differs
+CFItem → scd:CompetencyDefinition / ceasn:Competency,CFItemType,scd:competencyCategory,ceasn:competencyCategory,Yes,Direct mapping (same in both formats),,,,ceasn:competencyCategory,CEDS P000691 Competency Definition Type,0.64,No,No,SCD static only
+CFItem → scd:CompetencyDefinition / ceasn:Competency,language,scd:language,ceasn:inLanguage,Yes,IEEE SCD: language; ASN-CTDL: inLanguage,,,,ceasn:inLanguage,CEDS P000881 Has Competency Definition Language,1.00,No,No,SCD static only
+CFItem → scd:CompetencyDefinition / ceasn:Competency,educationLevel,scd:educationLevel,ceasn:educationLevelType,Yes,IEEE SCD: educationLevel; ASN-CTDL: educationLevelType (expects skos:Concept),,,,ceasn:educationLevelType,CEDS P000725 Has Competency Definition Education Level,0.64,No,No,SCD static only
+CFItem → scd:CompetencyDefinition / ceasn:Competency,conceptKeywordsUri,,ceasn:conceptTerm,No,IEEE SCD: No equivalent; ASN-CTDL: conceptTerm (skos:Concept),,,,,,,,,CTDL-ASN static only
+CFItem → scd:CompetencyDefinition / ceasn:Competency,notes,,ceasn:comment,No,IEEE SCD: No equivalent; ASN-CTDL: comment,,,,ceasn:comment,CEDS P001249 Competency Definition Notes,0.80,No,,same
+CFItem → scd:CompetencyDefinition / ceasn:Competency,CFDocumentURI,,,No,Not in the static translator's table.,scd:hasCompetencyFramework,CEDS P600303 Has Competency Framework,0.72,ceasn:isPartOf,CEDS P600303 Has Competency Framework,0.80,Yes,,SCD EDUcore only; CTDL-ASN EDUcore only
+CFItem → scd:CompetencyDefinition / ceasn:Competency,CFItemTypeURI,,,No,Not in the static translator's table.,,,,,,,No,,
+CFItem → scd:CompetencyDefinition / ceasn:Competency,conceptKeywordsURI,,,No,Not in the static translator's table.,,,,ceasn:conceptTerm,CEDS P000888 Competency Definition Concept Term,1.00,No,,CTDL-ASN EDUcore only
+CFItem → scd:CompetencyDefinition / ceasn:Competency,lastChangeDateTime,,,No,Not in the static translator's table.,,,,ceasn:dateModified,TranslatorRule item-modified,1.00,Yes,,CTDL-ASN EDUcore only
+CFItem → scd:CompetencyDefinition / ceasn:Competency,licenseURI,,,No,Not in the static translator's table.,,,,ceasn:license,CEDS P000883 Competency Definition License,0.64,No,,CTDL-ASN EDUcore only
+CFItem → scd:CompetencyDefinition / ceasn:Competency,listEnumeration,,,No,Not in the static translator's table.,,,,ceasn:listID,CEDS P001570 Competency Definition Sequence,0.64,No,,CTDL-ASN EDUcore only
+CFItem → scd:CompetencyDefinition / ceasn:Competency,statusEndDate,,,No,Not in the static translator's table.,scd:endDate,CEDS P001511 Competency Definition Valid End Date,0.72,ceasn:dateValidUntil,CEDS P001511 Competency Definition Valid End Date,1.00,No,,SCD EDUcore only; CTDL-ASN EDUcore only
+CFItem → scd:CompetencyDefinition / ceasn:Competency,statusStartDate,,,No,Not in the static translator's table.,scd:startDate,CEDS P001512 Competency Definition Valid Start Date,0.72,ceasn:dateValidFrom,CEDS P001512 Competency Definition Valid Start Date,1.00,No,,SCD EDUcore only; CTDL-ASN EDUcore only
+CFItem → scd:CompetencyDefinition / ceasn:Competency,subject,,,No,Not in the static translator's table.,,,,,,,No,,
+CFItem → scd:CompetencyDefinition / ceasn:Competency,subjectURI,,,No,Not in the static translator's table.,,,,ceasn:conceptTerm,CEDS P000888 Competency Definition Concept Term,0.80,No,,CTDL-ASN EDUcore only
+CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,identifier,@id,,Yes,Used to generate @id IRI,,,,,,,Yes,,
+CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,uri,@id,,Yes,Used as @id IRI if provided,scd:id,CEDS P000871 Competency Association Identifier URI,0.17 (not used),,,,Yes,,same
+CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,associationType (isChildOf),scd:relationType = hasPart,ceasn:isChildOf (property on Competency),Yes,IEEE SCD: hasPart (separate ResourceAssociation); ASN-CTDL: isChildOf (direct property),scd:associationType,CTDL ceterms:alignmentType Alignment Type,0.40,,,,Yes,No,SCD differs; CTDL-ASN static only
+CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,associationType (precedes),scd:relationType = precedes,ceasn:prerequisiteAlignment,Yes,IEEE SCD: precedes; ASN-CTDL: prerequisiteAlignment,scd:associationType,CTDL ceterms:alignmentType Alignment Type,0.40,,,,Yes,No,SCD differs; CTDL-ASN static only
+CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,associationType (hasSkillLevel),scd:relationType = competencyLevel,asn:hasProgressionLevel,Yes,IEEE SCD: competencyLevel; ASN-CTDL: hasProgressionLevel (references progression model),scd:associationType,CTDL ceterms:alignmentType Alignment Type,0.40,,,,Yes,No,SCD differs; CTDL-ASN static only
+CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,associationType (other),scd:relationType,"Various alignment properties (alignTo, alignFrom, etc.)",Yes,IEEE SCD: Unmapped types pass through; ASN-CTDL: Various alignment properties available,scd:associationType,CTDL ceterms:alignmentType Alignment Type,0.40,,,,Yes,No,SCD differs
+CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,originNodeURI,scd:sourceNode.@id,Property on origin Competency,Yes,IEEE SCD: sourceNode in ResourceAssociation; ASN-CTDL: Direct property on Competency,scd:source,CEDS P001406 Competency Association Origin Node URI,0.27 (not used),,,,Yes,No,SCD differs
+CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,destinationNodeURI,scd:targetNode.@id,Value of property on origin Competency,Yes,IEEE SCD: targetNode in ResourceAssociation; ASN-CTDL: Value of relationship property,scd:destination,CEDS P001404 Competency Association Destination Node URI,0.50,,,,Yes,No,SCD differs
+CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,sequenceNumber,scd:sequenceNumber,ceasn:listID,Yes,IEEE SCD: sequenceNumber; ASN-CTDL: listID (alphanumeric position),,,,,,,No,No,SCD static only; CTDL-ASN static only
+CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,lastChangeDateTime,scd:dateModified,ceasn:dateModified,Yes,Direct mapping (same in both formats),,,,,,,Yes,No,SCD static only; CTDL-ASN static only
+CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,CFDocumentURI,,ceasn:isPartOf,No,IEEE SCD: No equivalent; ASN-CTDL: isPartOf (framework reference),,,,,,,No,,CTDL-ASN static only
+CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,CFAssociationGroupingURI,,,No,Not in the static translator's table.,scd:id,CEDS P000871 Competency Association Identifier URI,0.12 (not used),,,,No,,SCD EDUcore only
+CFAssociation → scd:ResourceAssociation / ceasn:Competency Properties,notes,,,No,Not in the static translator's table.,,,,,,,No,,
+CFRubric → scd:Rubric / ceasn:Rubric or ProficiencyScale,CFRubricCriteria,,,No,Not in the static translator's table.,scd:rubricCriterion,CEDS P600291 Has Rubric Criterion,0.30,,,,No,,SCD EDUcore only
+CFRubric → scd:Rubric / ceasn:Rubric or ProficiencyScale,description,,,No,Not in the static translator's table.,scd:description,CEDS P001479 Rubric Description,0.39,,,,No,,SCD EDUcore only
+CFRubric → scd:Rubric / ceasn:Rubric or ProficiencyScale,identifier,,,No,Not in the static translator's table.,,,,,,,Yes,,
+CFRubric → scd:Rubric / ceasn:Rubric or ProficiencyScale,lastChangeDateTime,,,No,Not in the static translator's table.,,,,,,,Yes,,
+CFRubric → scd:Rubric / ceasn:Rubric or ProficiencyScale,title,,,No,Not in the static translator's table.,scd:name,CEDS P000421 Rubric Title,0.65,,,,No,,SCD EDUcore only
+CFRubric → scd:Rubric / ceasn:Rubric or ProficiencyScale,uri,,,No,Not in the static translator's table.,,,,,,,Yes,,
+CFRubricCriterion → scd:RubricCriterion / ceasn:RubricCriterion,CFItemURI,,,No,Not in the static translator's table.,,,,,,,No,,
+CFRubricCriterion → scd:RubricCriterion / ceasn:RubricCriterion,CFRubricCriterionLevels,,,No,Not in the static translator's table.,scd:rubricCriterionLevel,CEDS P600330 Has Rubric Criterion Level,0.38,,,,No,,SCD EDUcore only
+CFRubricCriterion → scd:RubricCriterion / ceasn:RubricCriterion,category,,,No,Not in the static translator's table.,,,,,,,No,,
+CFRubricCriterion → scd:RubricCriterion / ceasn:RubricCriterion,description,,,No,Not in the static translator's table.,scd:description,CEDS P001470 Rubric Criterion Description,0.52,,,,No,,SCD EDUcore only
+CFRubricCriterion → scd:RubricCriterion / ceasn:RubricCriterion,identifier,,,No,Not in the static translator's table.,,,,,,,Yes,,
+CFRubricCriterion → scd:RubricCriterion / ceasn:RubricCriterion,lastChangeDateTime,,,No,Not in the static translator's table.,,,,,,,Yes,,
+CFRubricCriterion → scd:RubricCriterion / ceasn:RubricCriterion,position,,,No,Not in the static translator's table.,scd:position,CEDS P001476 Rubric Criterion Position,0.65,,,,No,,SCD EDUcore only
+CFRubricCriterion → scd:RubricCriterion / ceasn:RubricCriterion,rubricId,,,No,Not in the static translator's table.,scd:id,CEDS P000422 Rubric Identifier,0.39,,,,No,,SCD EDUcore only
+CFRubricCriterion → scd:RubricCriterion / ceasn:RubricCriterion,uri,,,No,Not in the static translator's table.,,,,,,,Yes,,
+CFRubricCriterion → scd:RubricCriterion / ceasn:RubricCriterion,weight,,,No,Not in the static translator's table.,,,,,,,No,,
+CFRubricCriterionLevel → scd:RubricCriterionLevel / ceasn:RubricLevel,description,,,No,Not in the static translator's table.,scd:description,CEDS P001471 Rubric Criterion Level Description,0.65,,,,No,,SCD EDUcore only
+CFRubricCriterionLevel → scd:RubricCriterionLevel / ceasn:RubricLevel,feedback,,,No,Not in the static translator's table.,,,,,,,No,,
+CFRubricCriterionLevel → scd:RubricCriterionLevel / ceasn:RubricLevel,identifier,,,No,Not in the static translator's table.,scd:id,CEDS P000422 Rubric Identifier,0.21 (not used),,,,Yes,,SCD EDUcore only
+CFRubricCriterionLevel → scd:RubricCriterionLevel / ceasn:RubricLevel,lastChangeDateTime,,,No,Not in the static translator's table.,,,,,,,Yes,,
+CFRubricCriterionLevel → scd:RubricCriterionLevel / ceasn:RubricLevel,position,,,No,Not in the static translator's table.,scd:position,CEDS P001473 Rubric Criterion Level Position,0.65,,,,No,,SCD EDUcore only
+CFRubricCriterionLevel → scd:RubricCriterionLevel / ceasn:RubricLevel,quality,,,No,Not in the static translator's table.,scd:name,CEDS P001474 Rubric Criterion Level Quality Label,0.81,,,,No,,SCD EDUcore only
+CFRubricCriterionLevel → scd:RubricCriterionLevel / ceasn:RubricLevel,rubricCriterionId,,,No,Not in the static translator's table.,,,,,,,No,,
+CFRubricCriterionLevel → scd:RubricCriterionLevel / ceasn:RubricLevel,score,,,No,Not in the static translator's table.,,,,,,,No,,
+CFRubricCriterionLevel → scd:RubricCriterionLevel / ceasn:RubricLevel,uri,,,No,Not in the static translator's table.,,,,,,,Yes,,
+Format-Specific Fields (Added by Translator),,@type,@type,No,"Both formats add @type: SCD (scd:CompetencyFramework, scd:CompetencyDefinition, scd:ResourceAssociation); ASN (ceasn:CompetencyFramework, ceasn:Competency)",,,,,,,,,
+Format-Specific Fields (Added by Translator),,@context,@context,No,Both formats add @context: SCD uses scd namespace; ASN uses ceasn and skos namespaces,,,,,,,,,
+Format-Specific Fields (Added by Translator),,@graph,@graph,No,Both formats use @graph to contain all translated entities,,,,,,,,,
+Format-Specific Fields (Added by Translator),,scd:ResourceAssociation,,No,IEEE SCD: Separate association objects; ASN-CTDL: Relationships are direct properties on Competency,,,,,,,,,
+Format-Specific Fields (Added by Translator),,,ceasn:hasChild,No,"ASN-CTDL only: Inverse of isChildOf, indicates child competencies",,,,,,,,,
+Format-Specific Fields (Added by Translator),,,ceasn:alignTo / ceasn:alignFrom,No,ASN-CTDL only: Alignment properties for equivalency assertions,,,,,,,,,

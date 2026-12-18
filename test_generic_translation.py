@@ -60,8 +60,8 @@ def test_case_to_ctdl_asn_through_hub_cards(client):
     assert report["source"] == "case" and report["summary"]["fieldsMapped"] >= 10
     for obj in report["objects"]:
         for field in obj["fields"]:
-            if field.get("status") == "mapped":  # every mapped field names the card it crossed and both hops
-                assert field["path"]["hub"] in ("CEDS", "CTDL") and len(field["path"]["hops"]) == 2
+            if field.get("status") == "mapped":  # every mapped field names the card (or direct-copy rule) it crossed and both hops
+                assert field["path"]["hub"] in ("CEDS", "CTDL", "TranslatorRule") and len(field["path"]["hops"]) == 2
 
 
 def test_case_to_scd_writes_real_scd_json_ld(client):

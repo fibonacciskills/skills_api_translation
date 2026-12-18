@@ -1077,6 +1077,7 @@ async def translate_educore(
     target_format: str = "asn_ctdl",
     download: bool = False,
     min_score: float = educore_translator.DEFAULT_MIN_SCORE,
+    strict: bool = False,
 ):
     """
     Generic translation through EDUcore: any registered format to any other (case, ieee_scd, asn_ctdl),
@@ -1086,20 +1087,116 @@ async def translate_educore(
     With download=true returns only the document, as a file named like /translate/convert's exports.
     min_score (0-1, default 0.3): paths scoring lower are reported, not used. A path's score is each hop's predicate
     strength (exact 1, close 0.8, narrow/broad 0.6, related 0.4) times its mapping confidence, multiplied over both hops.
+    The report's "validation" checks the input and output against the standards' required properties and lists any
+    required source value that was lost. strict=true refuses to return a translation that fails it (422), as
+    /v1/translate always does.
     """
     model = educore_translator.load_model()
     if model is None:
         raise HTTPException(status_code=409, detail=f"The EDUcore graph is not available: {educore_translator.status().get('reason')}")
     try:
         result = educore_translator.translate(model, document, source_format, target_format, min_score)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error))
+    except educore_translator.TranslationRequestError as error:
+        return _problem(error.status, error.code, str(error), **error.details)
+    if strict and not result["report"]["validation"]["valid"]:
+        return _invalid_translation(result)
     headers = {"X-Mapping-Source": "educore-generic", "X-Source-Format": result["report"]["source"], "X-Target-Format": target_format}
     if download:
         response = _converted_response(result["document"], result["report"]["source"], target_format, download=True)
         response.headers.update(headers)
         return response
     return JSONResponse(content=result, headers=headers)
+
+
+# ------------------------------------------------------------------------------------------------------
+# ODITE real-time payload translation (EDUcore use case uc:odite-payload-translation)
+#   1. the caller POSTs a source competency object and names the target standard in the Accept header;
+#   2. the service parses and validates it, refusing a bad request with a 4xx and a structured report;
+#   3. it maps the fields through the EDUcore hub cards (and the graph's direct-copy rules);
+#   4. it writes the target object and checks it against the target's required properties;
+#   5. it returns 200 with the target object, or an error, never a partial or invalid object.
+# ------------------------------------------------------------------------------------------------------
+PROBLEM_TYPE = "https://github.com/fibonacciskills/skills_api_translation/blob/main/docs/odite-translate.md#"
+
+
+def _problem(status: int, code: str, detail: str, **extra) -> JSONResponse:
+    """An RFC 9457 problem document: the structured error report ODITE's failure guarantee asks for."""
+    titles = {400: "Bad request", 406: "Not acceptable", 409: "Graph not available", 415: "Unsupported media type",
+              422: "Translation would not be valid"}
+    body = {"type": PROBLEM_TYPE + code, "title": titles.get(status, "Error"), "status": status, "code": code, "detail": detail, **extra}
+    return JSONResponse(status_code=status, content=body, media_type="application/problem+json")
+
+
+def _invalid_translation(result: Dict[str, Any]) -> JSONResponse:
+    report = result["report"]
+    validation = report["validation"]
+    return _problem(422, "invalid-translation",
+                    f"{len(validation['errors'])} problem(s) in translating {report['source']} to {report['target']}; "
+                    f"no object was returned. Pass strict=false to get the partial translation with this report.",
+                    source=report["source"], target=report["target"], errors=validation["errors"], warnings=validation["warnings"],
+                    summary=report["summary"])
+
+
+@app.post("/v1/translate")
+@app.post("/api/v1/translate", include_in_schema=False)
+async def odite_translate(
+    request: Request,
+    source_format: str = "auto",
+    target_format: Optional[str] = None,
+    min_score: float = educore_translator.DEFAULT_MIN_SCORE,
+    strict: bool = True,
+    report: bool = False,
+):
+    """
+    ODITE real-time payload translation (EDUcore use case uc:odite-payload-translation).
+
+    POST a source competency object (CASE JSON, CTDL-ASN JSON-LD or IEEE SCD JSON-LD) and name the target in the
+    Accept header, either `application/vnd.educore.<format>+json` or a JSON type with `profile="<format>"`
+    (format: case, asn_ctdl, ieee_scd). The target_format query parameter, if given, wins over Accept.
+
+    200: the target object itself (Content-Type application/json or application/ld+json); X-Fields-Mapped and
+         X-Validation-Warnings summarize the report. With report=true the body is {"document", "report"} instead.
+    400: the payload is not JSON, not an object, or not the declared standard.
+    406: the Accept header names only standards this service cannot produce, or no target was named.
+    422: the translation fails validation (a required value is missing or would be lost); nothing is returned but the
+         structured error list. strict=false returns the partial translation instead (as 200, with report=true implied).
+    409: the EDUcore graph is not available.
+    """
+    try:
+        target = target_format or educore_translator.target_from_accept(request.headers.get("accept"))
+    except educore_translator.TranslationRequestError as error:
+        return _problem(error.status, error.code, str(error), **error.details)
+    if not target:
+        return _problem(406, "no-target", "Name the target standard in the Accept header (or the target_format parameter)",
+                        accepted=educore_translator.media_types())
+    media = (request.headers.get("content-type") or "application/json").split(";")[0].strip().lower()
+    if media not in ("application/json", "application/ld+json") and not media.endswith("+json"):
+        return _problem(415, "unsupported-media-type", f"Send the payload as JSON or JSON-LD, not {media}")
+    raw = await request.body()
+    try:
+        document = json.loads(raw.decode("utf-8-sig") if raw else "")
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        return _problem(400, "unparseable", f"The payload is not valid JSON: {error}")
+    model = educore_translator.load_model()
+    if model is None:
+        return _problem(409, "graph-unavailable", f"The EDUcore graph is not available: {educore_translator.status().get('reason')}")
+    try:
+        result = educore_translator.translate(model, document, source_format, target, min_score)
+    except educore_translator.TranslationRequestError as error:
+        return _problem(error.status, error.code, str(error), **error.details)
+    validation = result["report"]["validation"]
+    if strict and not validation["valid"]:
+        return _invalid_translation(result)
+    summary = result["report"]["summary"]
+    headers = {"X-Mapping-Source": "educore-generic", "X-Source-Format": result["report"]["source"], "X-Target-Format": target,
+               "X-Fields-Mapped": f"{summary['fieldsMapped']}/{summary['fieldsTotal']}",
+               "X-Validation-Errors": str(len(validation["errors"])), "X-Validation-Warnings": str(len(validation["warnings"])),
+               "Access-Control-Expose-Headers": "X-Mapping-Source, X-Source-Format, X-Target-Format, X-Fields-Mapped, "
+                                                "X-Validation-Errors, X-Validation-Warnings",
+               "Vary": "Accept"}
+    if report or not validation["valid"]:
+        return JSONResponse(content=result, headers=headers)
+    return JSONResponse(content=result["document"], headers=headers, media_type=educore_translator.content_type(target))
 
 
 def translate_case_document(case_input: CASEInput, target_format: str = "ieee_scd"):
