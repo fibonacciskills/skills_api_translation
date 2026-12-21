@@ -1,5 +1,6 @@
 """
-FastAPI service to translate 1EdTech CASE JSON to IEEE SCD JSON-LD.
+Skill Specification Translation: a FastAPI service that translates skill and competency specifications
+(CASE 1.1, IEEE SCD, CTDL-ASN) from one standard to another.
 """
 from typing import List, Optional, Dict, Any, Union
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request, Header
@@ -33,8 +34,8 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 app = FastAPI(
-    title="CASE to IEEE SCD Translator",
-    description="Translates 1EdTech CASE JSON documents to IEEE SCD JSON-LD format",
+    title="Skill Specification Translation",
+    description="Translates skill and competency specifications (CASE 1.1, IEEE SCD, CTDL-ASN) from one standard to another",
     version="1.0.0"
 )
 
@@ -429,7 +430,7 @@ async def root():
     if html_path.exists():
         return FileResponse(html_path)
     return HTMLResponse(
-        content="<h1>CASE to IEEE SCD Translator</h1><p>index.html not found. API available at <a href='/docs'>/docs</a></p>",
+        content="<h1>Skill Specification Translation</h1><p>index.html not found. API available at <a href='/docs'>/docs</a></p>",
         status_code=404
     )
 
@@ -1044,7 +1045,7 @@ def get_content_type_header(target_format: str) -> str:
 @app.get("/health")
 async def health_check():
     """Health check endpoint."""
-    return {"status": "healthy", "service": "CASE to IEEE SCD Translator"}
+    return {"status": "healthy", "service": "Skill Specification Translation"}
 
 
 @app.middleware("http")

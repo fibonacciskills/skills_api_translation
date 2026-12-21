@@ -110,7 +110,7 @@ curl http://localhost:8000/health
 
 Expected response:
 ```json
-{"status":"healthy","service":"CASE to IEEE SCD Translator"}
+{"status":"healthy","service":"Skill Specification Translation"}
 ```
 
 ### Example Requests
