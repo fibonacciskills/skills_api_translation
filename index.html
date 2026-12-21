@@ -399,6 +399,41 @@
                 grid-template-columns: 1fr;
             }
         }
+
+        /* Side-by-side mapping diff: what crossed, what was lost, what the source added, what the target still needs */
+        #diffSection { display: none; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; overflow: hidden; }
+        .diff-bar { padding: 12px 16px; background: #f8f9fa; border-bottom: 1px solid #dee2e6; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+        .diff-chips { display: flex; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+        .diff-chip { padding: 3px 10px; border-radius: 12px; border: 1px solid transparent; }
+        .diff-body { padding: 12px 16px; font-size: 13px; }
+        .diff-group { margin-bottom: 14px; border: 1px solid #dee2e6; border-radius: 6px; overflow: hidden; }
+        .diff-head { padding: 8px 12px; background: #f1f3f5; font-weight: 600; display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+        .diff-head .id { font-weight: 400; color: #6c757d; font-family: Monaco, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+        .diff-cols, .diff-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+        .diff-cols { font-size: 12px; color: #6c757d; background: #fafbfc; border-bottom: 1px solid #e9ecef; }
+        .diff-cols div { padding: 4px 12px; }
+        .diff-row { border-bottom: 1px solid #f1f3f5; }
+        .diff-row:last-child { border-bottom: 0; }
+        .diff-cell { padding: 6px 12px; overflow-wrap: anywhere; border-left: 4px solid transparent; }
+        .diff-cell + .diff-cell { border-left: 1px solid #e9ecef; }
+        .diff-cell code { font-family: Monaco, Menlo, Consolas, monospace; font-size: 12px; }
+        .diff-val { display: block; color: #495057; font-size: 12px; margin-top: 2px; white-space: pre-wrap; max-height: 3.2em; overflow: hidden; }
+        .diff-note { display: block; font-size: 12px; margin-top: 2px; }
+        .diff-empty { color: #adb5bd; font-style: italic; }
+        .diff-tag { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 8px; margin-left: 6px; vertical-align: 1px; }
+        .k-mapped .src { border-left-color: #28a745; }
+        .k-identity .src { border-left-color: #adb5bd; }
+        .k-lost { background: #fdecea; } .k-lost .src { border-left-color: #dc3545; } .k-lost .diff-note { color: #a71d2a; }
+        .k-extension { background: #fff4d6; } .k-extension .src { border-left-color: #e0a800; } .k-extension .diff-note { color: #856404; }
+        .k-missing { background: #f3e8fd; } .k-missing .src { border-left-color: #6f42c1; } .k-missing .diff-note { color: #5a32a3; }
+        .tag-required { background: #dc3545; color: white; }
+        .chip-mapped { background: #d4edda; color: #155724; }
+        .chip-lost { background: #fdecea; color: #a71d2a; border-color: #f5c6cb; }
+        .chip-extension { background: #fff4d6; color: #856404; border-color: #ffeeba; }
+        .chip-missing { background: #f3e8fd; color: #5a32a3; border-color: #d9c4f5; }
+        #diffSection.problems-only .k-mapped, #diffSection.problems-only .k-identity { display: none; }
+        #diffSection.problems-only .diff-group.clean { display: none; }
+        @media (max-width: 700px) { .diff-cols, .diff-row { grid-template-columns: minmax(0, 1fr); } .diff-cols div + div { display: none; } .diff-cell + .diff-cell { border-left: 4px solid transparent; padding-top: 0; } }
     </style>
 </head>
 <body>
@@ -491,6 +526,15 @@
             </div>
         </div>
 
+        <div id="diffSection">
+            <div class="diff-bar">
+                <strong>Mapping diff: source and target side by side</strong>
+                <div class="diff-chips" id="diffChips"></div>
+                <label style="font-size: 13px; cursor: pointer;"><input type="checkbox" id="diffProblemsOnly"> Show problems only</label>
+            </div>
+            <div class="diff-body" id="diffBody"></div>
+        </div>
+
         <div id="reportSection" style="display: none; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; overflow: hidden;">
             <div style="padding: 12px 16px; background: #f8f9fa; border-bottom: 1px solid #dee2e6; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
                 <strong>Translation report: how each field crossed EDUcore</strong>
@@ -581,7 +625,137 @@
             </div>`;
         }
 
-        function renderReport(report) {
+        // Side-by-side mapping diff (the portal's "diff report"): one row per source field, its target on the right.
+        //   mapped     the value crossed to a target property
+        //   lost       a source value with no path into the target: lost metadata (marked "required" when the source requires it)
+        //   extension  a key the source standard does not define: an unmapped extension
+        //   missing    a property one standard requires that is absent (target: nothing maps to it; source: not in the payload)
+        const LOST_REASONS = {
+            'no hub path': 'no EDUcore hub card links it to the target',
+            'no hub path into the chosen class': 'its hub card leads to a different target class',
+            'below the minimum score': 'its best path scores below the minimum',
+            'skipped (object not mapped)': 'its whole object has no target class',
+        };
+
+        function fieldKind(status) {
+            if (status === 'mapped') return 'mapped';
+            if (status === 'identity') return 'identity';
+            if (status === 'not in the source standard') return 'extension';
+            return 'lost';
+        }
+
+        function diffValue(value) {
+            if (value === undefined || value === null || value === '') return '';
+            const text = typeof value === 'string' ? value : JSON.stringify(value);
+            return `<span class="diff-val" title="${escapeHtml(text)}">${escapeHtml(text.length > 160 ? text.slice(0, 160) + '…' : text)}</span>`;
+        }
+
+        function buildDiffGroups(report) {
+            const groups = new Map();
+            const group = (id, sourceClass, targetClass) => {
+                if (!groups.has(id)) groups.set(id, { id, sourceClass, targetClass, rows: [] });
+                return groups.get(id);
+            };
+            const issues = [...((report.validation || {}).errors || []), ...((report.validation || {}).warnings || [])];
+            const requiredLost = new Set(issues.filter(i => i.code === 'core-data-lost').map(i => `${i.objectId}\u0000${i.key}`));
+            for (const obj of report.objects || []) {
+                if (String(obj.status || '').startsWith('container')) continue;
+                const g = group(obj.sourceId, obj.sourceClass, obj.targetClass);
+                for (const f of obj.fields || []) {
+                    const kind = fieldKind(f.status);
+                    g.rows.push({ kind, key: f.key, value: f.value, status: f.status, path: f.path, elsewhere: f.elsewhere,
+                                  bestScore: f.bestScore, required: kind === 'lost' && requiredLost.has(`${obj.sourceId}\u0000${f.key}`) });
+                }
+            }
+            // Problems the field list cannot show: required properties absent on either side. A strict (422) answer
+            // carries no field list, so its lost values and extensions come from the issues too.
+            const haveFields = (report.objects || []).length > 0;
+            for (const i of issues) {
+                const g = group(i.objectId, '', '');
+                if (i.code === 'target-required-missing') g.rows.push({ kind: 'missing', side: 'target', key: i.key, message: i.message });
+                else if (i.code === 'source-required-missing') g.rows.push({ kind: 'missing', side: 'source', key: i.key, message: i.message });
+                else if (!haveFields && i.code === 'core-data-lost') g.rows.push({ kind: 'lost', key: i.key, required: true, message: i.message });
+                else if (!haveFields && i.code === 'unknown-field') g.rows.push({ kind: 'extension', key: i.key, message: i.message });
+                else if (i.code === 'object-not-mapped' || i.code === 'object-not-written') g.note = i.message;
+            }
+            return [...groups.values()].filter(g => g.rows.length || g.note);
+        }
+
+        function diffRow(r, sourceLabel, targetLabel) {
+            const req = r.required ? '<span class="diff-tag tag-required">required</span>' : '';
+            const key = r.key ? `<code>${escapeHtml(r.key)}</code>` : '';
+            let src, tgt;
+            if (r.kind === 'mapped') {
+                const p = r.path || {};
+                src = `${key}${diffValue(r.value)}`;
+                tgt = `<code>${escapeHtml(p.targetProperty || '')}</code>${diffValue(r.value)}
+                       <span class="diff-note" style="color:#6c757d;">via ${escapeHtml(p.hub || '')} ${escapeHtml(p.cardName || '')}${p.score !== undefined ? ' · score ' + escapeHtml(p.score) : ''}</span>`;
+            } else if (r.kind === 'identity') {
+                src = `${key}${diffValue(r.value)}`;
+                tgt = `<code>@id</code><span class="diff-note" style="color:#6c757d;">carried as the object's identifier</span>`;
+            } else if (r.kind === 'lost') {
+                const reason = r.message || LOST_REASONS[r.status] || r.status || 'no path into the target';
+                const elsewhere = r.elsewhere && r.elsewhere.length ? ` (reaches ${r.elsewhere.join(', ')} elsewhere)` : '';
+                src = `${key}${req}${diffValue(r.value)}`;
+                tgt = `<span class="diff-empty">not carried</span><span class="diff-note">Lost metadata: ${escapeHtml(reason)}${escapeHtml(elsewhere)}</span>`;
+            } else if (r.kind === 'extension') {
+                src = `${key}${diffValue(r.value)}`;
+                tgt = `<span class="diff-empty">not carried</span><span class="diff-note">Unmapped extension: not a ${escapeHtml(sourceLabel)} property</span>`;
+            } else if (r.side === 'source') {
+                src = `<span class="diff-empty">absent</span><span class="diff-note">${key}<span class="diff-tag tag-required">required</span> by ${escapeHtml(sourceLabel)}, not in the payload</span>`;
+                tgt = '';
+            } else {
+                src = `<span class="diff-empty">nothing maps here</span>`;
+                tgt = `${key}<span class="diff-tag tag-required">required</span><span class="diff-note">Missing: ${escapeHtml(targetLabel)} requires it and no source field fills it</span>`;
+            }
+            return `<div class="diff-row k-${r.kind}"><div class="diff-cell src">${src}</div><div class="diff-cell tgt">${tgt}</div></div>`;
+        }
+
+        function renderDiff(report, hint) {
+            const section = document.getElementById('diffSection');
+            const body = document.getElementById('diffBody');
+            const chips = document.getElementById('diffChips');
+            if (!report) {
+                // Only the EDUcore generic mapping reports field by field; say so rather than show an empty diff.
+                if (hint) {
+                    chips.innerHTML = '';
+                    body.innerHTML = '<p style="color:#6c757d;">Choose <strong>EDUcore generic</strong> under Mapping to see which fields were carried, lost or left unmapped.</p>';
+                    section.style.display = 'block';
+                } else {
+                    section.style.display = 'none';
+                }
+                return;
+            }
+            const sourceLabel = FORMAT_LABELS[report.source] || report.source || 'source';
+            const targetLabel = FORMAT_LABELS[report.target] || report.target || 'target';
+            const groups = buildDiffGroups(report);
+            const counts = { mapped: 0, lost: 0, extension: 0, missing: 0 };
+            groups.forEach(g => g.rows.forEach(r => { if (r.kind in counts) counts[r.kind]++; }));
+            chips.innerHTML = [
+                ['mapped', `${counts.mapped} mapped`],
+                ['lost', `${counts.lost} lost metadata`],
+                ['extension', `${counts.extension} unmapped extensions`],
+                ['missing', `${counts.missing} required missing`],
+            ].map(([k, t]) => `<span class="diff-chip chip-${k}">${escapeHtml(t)}</span>`).join('');
+            const kindOrder = { missing: 0, lost: 1, extension: 2, mapped: 3, identity: 4 };
+            body.innerHTML = groups.length ? groups.map(g => {
+                const clean = g.rows.every(r => r.kind === 'mapped' || r.kind === 'identity') && !g.note;
+                const rows = [...g.rows].sort((a, b) => kindOrder[a.kind] - kindOrder[b.kind]).map(r => diffRow(r, sourceLabel, targetLabel)).join('');
+                const target = g.targetClass ? escapeHtml(g.targetClass) : (g.sourceClass ? '<span style="color:#a71d2a;">no target class</span>' : '');
+                return `<div class="diff-group${clean ? ' clean' : ''}">
+                    <div class="diff-head">${escapeHtml(g.sourceClass || 'Object')}${target ? ' → ' + target : ''}<span class="id">${escapeHtml(g.id || '')}</span></div>
+                    ${g.note ? `<div style="padding:6px 12px; color:#a71d2a;">${escapeHtml(g.note)}</div>` : ''}
+                    <div class="diff-cols"><div>Source: ${escapeHtml(sourceLabel)}</div><div>Target: ${escapeHtml(targetLabel)}</div></div>
+                    ${rows}</div>`;
+            }).join('') : '<p style="color:#6c757d;">No fields to compare.</p>';
+            section.style.display = 'block';
+        }
+
+        document.getElementById('diffProblemsOnly').addEventListener('change', e =>
+            document.getElementById('diffSection').classList.toggle('problems-only', e.target.checked));
+
+        function renderReport(report, diffHint = false) {
+            renderDiff(report, diffHint);
             const section = document.getElementById('reportSection');
             if (!report) { section.style.display = 'none'; return; }
             const sum = report.summary || {};
@@ -1087,7 +1261,7 @@
 
                 if (response.ok) {
                     const isGeneric = response.headers.get('X-Mapping-Source') === 'educore-generic' && responseData && responseData.document;
-                    renderReport(isGeneric ? responseData.report : null);
+                    renderReport(isGeneric ? responseData.report : null, !isGeneric);
                     if (isGeneric) responseData = responseData.document;
                     lastOutput = responseData;
                     lastOutputTargetFormat = currentTargetFormat;
@@ -1224,6 +1398,7 @@
                     }
                     lastOutput = responseData;
                     lastOutputTargetFormat = currentTargetFormat;
+                    renderReport(null);  // file uploads use /translate/upload-file, which returns no field report
                     setDownloadEnabled(true);
                     updateInputTitle(response.headers.get('X-Source-Format'));
                     describeMappingInUse(response.headers.get('X-Mapping-Source'));

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CASE translator for EDUcore</title>
-<meta name="claude:search" content="An architecture diagram of a CASE 1.1 to IEEE SCD and CTDL-ASN translation service, showing its FastAPI endpoints, its three mapping engines, the EDUcore Neo4j graph and snapshot it reads, and the offline SSSOM mapping loop. A second figure shows how a field travels through a CEDS hub card and how associations use translator rules. Includes a file map, endpoint list, a step-by-step mapping to the ODITE real-time payload translation use case with its terms in blue, and a plan for packaging it as an EDUcore MCP add-on.">
+<meta name="claude:search" content="An architecture diagram of a CASE 1.1 to IEEE SCD and CTDL-ASN translation service, showing its FastAPI endpoints, its two graph-driven mapping engines, the EDUcore Neo4j graph and snapshot it reads, and the offline SSSOM mapping loop. A second figure shows how a field travels through a CEDS hub card and how associations use translator rules. Includes a file map, endpoint list, a step-by-step mapping to the ODITE real-time payload translation use case with its terms in blue, and a plan for packaging it as an EDUcore MCP add-on.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -80,28 +80,30 @@ svg .odb{fill:none;stroke:var(--od);stroke-width:2;stroke-dasharray:3 4}
 </nav>
 
 <section class="band" id="odite" style="background:var(--card)"><div class="wrap">
-<h2>ODITE is one use case this service implements, not the whole service</h2>
-<p><span class="od">ODITE Real-Time API Payload Translation</span> is an EDUcore use case (<code>uc:odite-payload-translation</code>). This service implements it at <code>POST /v1/translate</code> (alias <code>/api/v1/translate</code>), on engine C. The older <code>/translate*</code> endpoints, the static mapping, the Web UI and the SSSOM loop sit outside ODITE. They share the same graph rows. Terms from the ODITE use case are shown in <span class="od">blue</span> throughout this page.</p>
+<h2>ODITE is the plan, and this service already fits it</h2>
+<p><a class="od" href="https://educore.dev/explore/use-cases/forged/uc%3Aodite-payload-translation">ODITE Real-Time API Payload Translation</a> is the planned EDUcore use case (<code>uc:odite-payload-translation</code>). This service already covers each of its five steps at <code>POST /v1/translate</code> (alias <code>/api/v1/translate</code>), through the generic translator. That endpoint is the one to carry forward into EDUcore. Terms from the ODITE plan are shown in <span class="od">blue</span> throughout this page.</p>
 <div class="odsteps" style="margin-top:16px">
-<div><span>ODITE use case step</span><span>Where the service does it</span></div>
+<div><span>ODITE plan step</span><span>Where the service already does it</span></div>
 <div><span class="od">1. The API consumer POSTs a source object and names the target standard</span><span>Target read from the <code>Accept</code> header, or <code>target_format</code>: <code>educore_translator.target_from_accept()</code></span></div>
 <div><span class="od">2. Parse and validate the payload and headers</span><span>400 / 406 / 415 problem documents: <code>api/main.py</code> <code>odite_translate()</code> and <code>educore_translator._check_shape()</code></span></div>
 <div><span class="od">3. Map onto the spine and cross-walk to the target, with transformation rules where applicable</span><span>Source property → CEDS or CTDL hub card → target property; <code>:TranslatorRule</code> nodes for the rest: <code>educore_translator.translate()</code></span></div>
 <div><span class="od">4. Serialize a valid target object</span><span><code>_write()</code>, then <code>_validate_target()</code> against required properties from the graph</span></div>
 <div><span class="od">5. Return 200 with the target object, or a structured error report (failure guarantee)</span><span>Never a partial object: 422 <code>invalid-translation</code> lists each <span class="od">core data lost</span> or missing value (RFC 9457). Tests: <code>test_odite_translate.py</code></span></div>
 </div>
-<p style="margin-top:12px;color:var(--mute);font-size:15px">Contract: <code>docs/odite-translate.md</code>. The Web UI's "Strict (ODITE)" checkbox turns on the same checks for <code>/translate/educore</code>.</p>
+<p style="margin-top:16px">ODITE plan: <a class="od" href="https://educore.dev/explore/use-cases/forged/uc%3Aodite-payload-translation">use case on EDUcore</a> · <a class="od" href="https://docs.google.com/document/d/13_uis0x9uu_rLRQIMZR4UQKZWgSw6cNvUPayjCjRIgk/edit?tab=t.0">source Google Doc</a></p>
+<p style="margin-top:4px;color:var(--mute);font-size:15px">Contract: <code>docs/odite-translate.md</code>. The Web UI's "Strict (ODITE)" checkbox turns on the same checks for <code>/translate/educore</code>.</p>
 </div></section>
 
 <section class="band" id="arch"><div class="wrap">
-<h2>One request, three engines, one graph</h2>
-<p class="key"><span style="--c:#ff4f00">orange: proposed MCP add-on</span><span style="--c:var(--od)">blue: ODITE use-case term and path</span></p>
+<h2>One request, two engines, one graph</h2>
+<p class="key"><span style="--c:#ff4f00">orange: proposed MCP add-on</span><span style="--c:var(--od)">blue: ODITE plan term and path</span></p>
 <figure>
 <div class="scroll">
-<svg viewBox="0 0 1200 700" role="img" aria-label="Callers send payloads to the FastAPI service in api/main.py. It routes to a static code mapping, the EDUcore field mapping, or the generic translator. The last two read rows through educore_snapshot.py from the live EDUcore Neo4j graph or from a JSON snapshot. The graph is populated by two Cypher scripts. Offline, an SSSOM loop uses the Claude API to propose mapping rows.">
+<svg viewBox="0 0 1200 700" role="img" aria-label="Callers send payloads to the FastAPI service in api/main.py. It routes to the EDUcore field mapping or to the generic translator, which serves the ODITE endpoint. Both read rows through educore_snapshot.py from the live EDUcore Neo4j graph or from a JSON snapshot. The graph is populated by two Cypher scripts. Offline, an SSSOM loop uses the Claude API to propose mapping rows.">
 <defs>
 <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
 <marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff4f00"/></marker>
+<marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--od)"/></marker>
 </defs>
 
 <text class="lbl" x="20" y="22">Callers</text>
@@ -135,8 +137,8 @@ svg .odb{fill:none;stroke:var(--od);stroke-width:2;stroke-dasharray:3 4}
 <text x="256" y="310">GET  /field-mapping</text>
 </g>
 <rect class="sub" x="254" y="336" width="222" height="58" rx="6"/>
-<text class="s" x="266" y="358">middleware: ?mapping=</text>
-<text class="s" x="266" y="378">educore | static</text>
+<text class="s" x="266" y="358">mappings come from</text>
+<text class="s" x="266" y="378">the EDUcore graph</text>
 <rect class="sub" x="254" y="402" width="222" height="56" rx="6"/>
 <text class="s" x="266" y="424">CSV / Excel / JSON in,</text>
 <text class="s" x="266" y="444">CASE is the pivot</text>
@@ -146,48 +148,39 @@ svg .odb{fill:none;stroke:var(--od);stroke-width:2;stroke-dasharray:3 4}
 <line class="la" x1="200" y1="345" x2="238" y2="345" marker-end="url(#aa)"/>
 
 <!-- engines -->
-<rect class="box" x="530" y="40" width="260" height="115" rx="8"/>
-<text class="t" x="546" y="66">A. Static code mapping</text>
-<text class="f" x="546" y="90">source_formats.py</text>
-<text class="s" x="546" y="108">SCD / ASN read back into CASE</text>
-<text class="f" x="546" y="130">main.py translate_cf_*()</text>
-<text class="s" x="546" y="147">hand-coded, no graph needed</text>
+<rect class="box" x="530" y="60" width="260" height="125" rx="8"/>
+<text class="t" x="546" y="88">EDUcore field mapping</text>
+<text class="f" x="546" y="112">graph_mappings.py</text>
+<text class="s" x="546" y="134">CASE → CEDS card → CTDL-ASN</text>
+<text class="s" x="546" y="154">+ TranslatorRule (associations)</text>
+<text class="s" x="546" y="174">used by /translate, /convert</text>
 
-<rect class="box" x="530" y="185" width="260" height="115" rx="8"/>
-<text class="t" x="546" y="211">B. EDUcore field mapping</text>
-<text class="f" x="546" y="235">graph_mappings.py</text>
-<text class="s" x="546" y="255">CASE → CEDS card → CTDL-ASN</text>
-<text class="s" x="546" y="273">+ TranslatorRule (associations)</text>
-<text class="s" x="546" y="291">used by /translate, /convert</text>
+<rect class="box" x="530" y="250" width="260" height="160" rx="8"/>
+<text class="t" x="546" y="278">Generic translator</text>
+<text class="f" x="546" y="302">educore_translator.py</text>
+<text class="s od" x="546" y="326">cross-walk via the spine</text>
+<text class="s" x="546" y="346">score = predicate × confidence</text>
+<text class="s od" x="546" y="366">failure guarantee: 422, no partial</text>
+<text class="s" x="546" y="390">used by /v1/translate</text>
+<rect class="odb" x="522" y="242" width="276" height="176" rx="12"/>
 
-<rect class="box" x="530" y="330" width="260" height="140" rx="8"/>
-<text class="t" x="546" y="356">C. Generic translator</text>
-<text class="f" x="546" y="380">educore_translator.py</text>
-<text class="s od" x="546" y="400">cross-walk via the spine</text>
-<text class="s" x="546" y="418">score = predicate × confidence</text>
-<text class="s od" x="546" y="436">failure guarantee: 422, no partial</text>
-<text class="s" x="546" y="454">used by /v1/translate</text>
-<rect class="odb" x="522" y="322" width="276" height="156" rx="12"/>
-
-<line class="ln" x1="490" y1="140" x2="528" y2="100" marker-end="url(#ar)"/>
-<line class="ln" x1="490" y1="215" x2="528" y2="240" marker-end="url(#ar)"/>
-<line class="ln" x1="490" y1="300" x2="528" y2="390" marker-end="url(#ar)"/>
-<text class="lbl" x="580" y="490">A is the fallback when B has no graph</text>
+<line class="ln" x1="490" y1="150" x2="528" y2="125" marker-end="url(#ar)"/>
+<line class="la" x1="490" y1="212" x2="520" y2="300" marker-end="url(#ao)" style="stroke:var(--od)"/>
 
 <!-- loader -->
-<rect class="box" x="830" y="185" width="120" height="285" rx="8"/>
-<text class="f" x="842" y="212">educore_</text>
-<text class="f" x="842" y="228">snapshot.py</text>
-<text class="s" x="842" y="258">live graph</text>
-<text class="s" x="842" y="276">first, else</text>
-<text class="s" x="842" y="294">snapshot,</text>
-<text class="s" x="842" y="312">else built-in</text>
-<text class="s" x="842" y="346">retries live</text>
-<text class="s" x="842" y="364">after 60 s</text>
-<line class="ln" x1="790" y1="242" x2="828" y2="242" marker-end="url(#ar)"/>
-<line class="ln" x1="790" y1="400" x2="828" y2="400" marker-end="url(#ar)"/>
-<text class="lbl" x="796" y="234">rows</text>
-<text class="lbl" x="796" y="392">rows</text>
+<rect class="box" x="830" y="60" width="120" height="410" rx="8"/>
+<text class="f" x="842" y="88">educore_</text>
+<text class="f" x="842" y="104">snapshot.py</text>
+<text class="s" x="842" y="138">live graph</text>
+<text class="s" x="842" y="156">first, else</text>
+<text class="s" x="842" y="174">snapshot,</text>
+<text class="s" x="842" y="192">else 409</text>
+<text class="s" x="842" y="440">retries live</text>
+<text class="s" x="842" y="458">after 60 s</text>
+<line class="ln" x1="790" y1="125" x2="828" y2="125" marker-end="url(#ar)"/>
+<line class="ln" x1="790" y1="330" x2="828" y2="330" marker-end="url(#ar)"/>
+<text class="lbl" x="796" y="117">rows</text>
+<text class="lbl" x="796" y="322">rows</text>
 
 <!-- data -->
 <rect class="box" x="990" y="40" width="190" height="100" rx="8"/>
@@ -246,7 +239,7 @@ svg .odb{fill:none;stroke:var(--od);stroke-width:2;stroke-dasharray:3 4}
 <text class="lbl" x="800" y="505">loop reads graph</text>
 </svg>
 </div>
-<figcaption>A request enters <code>api/main.py</code>. The legacy endpoints use engine A for IEEE SCD output (its code follows the CEDS cards in <code>case_scd_mappings.cypher</code>). For CTDL-ASN output they use B when the graph is reachable, picked per request by <code>?mapping=</code> or the <code>X-Mapping</code> header. <code>/v1/translate</code> uses engine C. B and C read rows through <code>educore_snapshot.py</code>, which reads the live graph and falls back to <code>api/educore_snapshot.json</code>. The orange path is what an EDUcore deployment would add.</figcaption>
+<figcaption>A request enters <code>api/main.py</code>. The <span class="od">ODITE</span> endpoint, <code>/v1/translate</code>, uses the generic translator. The older <code>/translate*</code> endpoints use the EDUcore field mapping for CTDL-ASN output. Both read rows through <code>educore_snapshot.py</code>, which reads the live graph and falls back to <code>api/educore_snapshot.json</code>. The orange path is what an EDUcore deployment would add. The hand-coded static mapping still in the code is not shown, because it is not carried forward.</figcaption>
 </figure>
 </div></section>
 
@@ -368,7 +361,7 @@ svg .odb{fill:none;stroke:var(--od);stroke-width:2;stroke-dasharray:3 4}
 <div class="grid2">
 <div class="panel" style="background:var(--bg)"><h3>Value lookups are not mapped</h3><p>Values are copied as-is. CASE <code>adoptionStatus</code>, <code>educationLevel</code>, association type names and <code>CFItemTypeURI</code> need concept-level mappings (<code>case_ctdlasn_mappings.cypher</code> lines 212–214, <code>case_scd_mappings.cypher</code> lines 168–170).</p></div>
 <div class="panel" style="background:var(--bg)"><h3>Validation is shallow</h3><p>Output is checked against required properties from the graph (CASE <code>isRequired</code>, SCD <code>cardinality</code>), not full JSON Schema or SHACL. CTDL-ASN records no required properties, so only <code>@id</code> and <code>@type</code> are checked (<code>docs/odite-translate.md</code>).</p></div>
-<div class="panel" style="background:var(--bg)"><h3>Housekeeping before handover</h3><p>Root <code>main.py</code> is an older copy; Vercel runs <code>api/main.py</code>. CORS is open to <code>*</code> (<code>api/main.py</code> line 44). Media types such as <code>application/vnd.educore.case+json</code> are this service's own, not registered.</p></div>
+<div class="panel" style="background:var(--bg)"><h3>Housekeeping before handover</h3><p>Retire the static mapping: the hand-coded <code>translate_cf_*</code> functions in <code>api/main.py</code> and the <code>?mapping=static</code> option. Today the older <code>/translate*</code> endpoints still use it for IEEE SCD output and when the graph is down. Root <code>main.py</code> is an older copy; Vercel runs <code>api/main.py</code>. CORS is open to <code>*</code> (<code>api/main.py</code> line 44). Media types such as <code>application/vnd.educore.case+json</code> are this service's own, not registered.</p></div>
 </div>
 </div></section>
 
@@ -377,11 +370,10 @@ svg .odb{fill:none;stroke:var(--od);stroke-width:2;stroke-dasharray:3 4}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const code=s=>s?`<code>${esc(s)}</code>`:'';
 const files=[
-['api/main.py','FastAPI app, endpoints, mapping middleware, static CASE → SCD / ASN code, RFC 9457 errors','The service'],
-['api/source_formats.py','Reads SCD and CTDL-ASN JSON-LD back into CASE (CASE is the pivot); association inverses','The service'],
-['api/graph_mappings.py','Engine B: CHAIN_QUERY and RULE_QUERY, strength rules when two fields write one property','The service'],
-['api/educore_translator.py','Engine C: any-to-any via hub cards, path scoring, ODITE validation','The service'],
-['api/educore_snapshot.py','Chooses live Neo4j, else snapshot, else built-in','The service'],
+['api/educore_translator.py','Generic translator behind the ODITE endpoint: any-to-any via hub cards, path scoring, validation','The service (core)'],
+['api/main.py','FastAPI app, endpoints, RFC 9457 problem documents. Also holds the older static mapping code, which is not carried forward','The service'],
+['api/graph_mappings.py','EDUcore field mapping: CHAIN_QUERY and RULE_QUERY, strength rules when two fields write one property','The service'],
+['api/educore_snapshot.py','Chooses live Neo4j, else snapshot','The service'],
 ['api/educore_snapshot.json','Exported rows for hosts that cannot reach the graph','Optional fallback'],
 ['educore/case_ctdlasn_mappings.cypher','CASE ↔ CTDL-ASN hub edges and 14 TranslatorRules, including associations','Build recipe input'],
 ['educore/case_scd_mappings.cypher','CASE ↔ IEEE SCD hub edges and 6 TranslatorRules','Build recipe input'],
@@ -395,14 +387,11 @@ const files=[
 ];
 document.getElementById('filerows').innerHTML=files.map(([f,r,m])=>`<tr><td>${code(f)}</td><td>${esc(r)}</td><td>${esc(m)}</td></tr>`).join('');
 const eps=[
-['POST /v1/translate','C','ODITE contract: target from the Accept header, strict validation, 422 rather than a partial object'],
-['POST /translate/educore','C','Same engine, returns {document, report}; strict is optional'],
-['POST /translate','A or B','CASE in, SCD or CTDL-ASN out, chosen by the Accept profile'],
-['POST /translate/convert','A or B','Any of CASE, SCD, CTDL-ASN to any other, through CASE'],
-['POST /translate/upload-file','A or B','JSON, CSV or Excel file in'],
-['GET /educore/formats','C','Formats in the graph and how many properties reach each target'],
-['GET /graph-mapping','B','Which source is live (neo4j or snapshot) and every chain'],
-['POST /graph-mapping/reload','B, C','Re-read the graph after a rebuild']
+['POST /v1/translate','Generic (ODITE)','The ODITE endpoint: target from the Accept header, strict validation, 422 rather than a partial object'],
+['POST /translate/educore','Generic','Same engine, returns {document, report}; strict is optional'],
+['GET /educore/formats','Generic','Formats in the graph and how many properties reach each target'],
+['GET /graph-mapping','Field mapping','Which source is live (neo4j or snapshot) and every chain'],
+['POST /graph-mapping/reload','Both','Re-read the graph after a rebuild']
 ];
 document.getElementById('eprows').innerHTML=eps.map(([e,g,w])=>`<tr><td>${code(e)}</td><td>${esc(g)}</td><td>${esc(w)}</td></tr>`).join('');
 addEventListener('claude:export',e=>{e.detail.setRows('#filerows',files.map(([f,r,m])=>({File:f,Role:r,'Moves to EDUcore as':m})));e.detail.setRows('#eprows',eps.map(([a,b,c])=>({Endpoint:a,Engine:b,'What it does':c})))});
